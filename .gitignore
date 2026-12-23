@@ -1,0 +1,15 @@
+# Research material: copyrighted or licensed, never commit
+*.pdf
+*.docx
+*.xlsx
+*.bib
+*.tex
+Full_text_articles/
+Literature_review/
+Assignment_Andrei_Malan/
+# Brainstorm mockups
+.superpowers/
+# Secrets
+.env
+.env.*
+!.env.example
