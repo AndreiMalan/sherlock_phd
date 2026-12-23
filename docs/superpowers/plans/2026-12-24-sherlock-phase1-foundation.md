@@ -1646,3 +1646,12 @@ Run: `npm run lint && npx tsc --noEmit && npm test`. Expected: no errors, all te
 | Research files never committed | 1 |
 
 Phases 2–7 get their own plans after Phase 1 passes review and QA.
+
+---
+
+## Deviations during execution (2026-12-24)
+
+1. **Next.js 16.5 Cache Components** is on by default. `export const dynamic = "force-dynamic"` is not allowed; pages instead read data in async components that `await connection()` inside `<Suspense>` (Home, Settings).
+2. **JCR reader:** exceljs's streaming `WorkbookReader` silently returns unresolved shared-string references for files not saved by Excel (zip entry order). Replaced with the full reader (`workbook.xlsx.readFile`); `readJcrRows` now returns `Promise<Record<string, unknown>[]>`. The real file imports 31,108 rows in ~12 s with ~1.2 GB peak memory, so on Vercel the import must run locally and the table be copied (Phase 7).
+3. **Bundler tracing:** `path.resolve(process.cwd(), …)` with runtime paths made Turbopack trace the whole project (with `SHERLOCK_ROOT=..` this could ship research files). Added `/*turbopackIgnore: true*/` in `resolveDataPath` and `getDb`.
+4. **Tooling:** `@types/node` raised to ^24 (Vitest peer requirement; Node 24 installed). `vite-tsconfig-paths` removed in favour of Vite's native `resolve.tsconfigPaths`; config renamed to `vitest.config.mts`. Starter SVGs in `public/` removed (unused).
