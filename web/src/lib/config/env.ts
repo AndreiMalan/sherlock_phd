@@ -1,0 +1,39 @@
+import path from "node:path";
+import { z } from "zod";
+
+const EnvSchema = z.object({
+  ANTHROPIC_API_KEY: z.string().optional(),
+  OPENALEX_API_KEY: z.string().optional(),
+  UNPAYWALL_EMAIL: z.string().optional(),
+  SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
+  CORE_API_KEY: z.string().optional(),
+  WOS_STARTER_API_KEY: z.string().optional(),
+  DATABASE_URL: z.string().optional(),
+  SHERLOCK_ROOT: z.string().default(".."),
+  JCR_XLSX_PATH: z.string().default("JCR_Concatenat_Editia 2024.xlsx"),
+  FULLTEXT_DIR: z.string().default("Full_text_articles"),
+  PGLITE_DIR: z.string().default(".data/pglite"),
+});
+
+/** Parsed, typed environment configuration. */
+export type Env = z.infer<typeof EnvSchema>;
+
+/**
+ * Parse environment variables into a typed config.
+ * Empty strings are treated as unset so blank lines in .env.local don't count as keys.
+ */
+export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
+  const cleaned = Object.fromEntries(
+    Object.entries(source).filter(([, v]) => v !== undefined && v.trim() !== ""),
+  );
+  return EnvSchema.parse(cleaned);
+}
+
+/**
+ * Resolve a data file path. Relative paths are resolved against SHERLOCK_ROOT,
+ * which itself is relative to the web app's working directory.
+ */
+export function resolveDataPath(env: Env, p: string): string {
+  if (path.isAbsolute(p)) return p;
+  return path.resolve(process.cwd(), env.SHERLOCK_ROOT, p);
+}
