@@ -35,5 +35,6 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
  */
 export function resolveDataPath(env: Env, p: string): string {
   if (path.isAbsolute(p)) return p;
-  return path.resolve(process.cwd(), env.SHERLOCK_ROOT, p);
+  // User data lives outside the app; tell the bundler not to trace (and ship) it.
+  return path.resolve(/*turbopackIgnore: true*/ process.cwd(), env.SHERLOCK_ROOT, p);
 }

@@ -29,7 +29,8 @@ const globalForDb = globalThis as unknown as { sherlockDb?: Promise<Db> };
 export function getDb(): Promise<Db> {
   if (!globalForDb.sherlockDb) {
     const env = loadEnv();
-    globalForDb.sherlockDb = createDb(path.resolve(process.cwd(), env.PGLITE_DIR));
+    // Runtime data directory; the bundler must not trace or ship it.
+    globalForDb.sherlockDb = createDb(path.resolve(/*turbopackIgnore: true*/ process.cwd(), env.PGLITE_DIR));
   }
   return globalForDb.sherlockDb;
 }

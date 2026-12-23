@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
-import tsconfigPaths from "vite-tsconfig-paths";
 
+/** Vitest config: Node environment, native tsconfig path aliases (@/...). */
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  resolve: { tsconfigPaths: true },
   test: { environment: "node", include: ["src/**/*.test.ts"], testTimeout: 30000 },
 });
