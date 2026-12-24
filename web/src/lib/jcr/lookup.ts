@@ -9,6 +9,8 @@ export type JournalQuality = {
   issns: string[];
   bestAisQuartile: "Q1" | "Q2" | "Q3" | "Q4" | null;
   bestAis: number | null;
+  /** Best AIS rank within a WoS category in the best quartile, e.g. { rank: 5, total: 120 }. */
+  bestAisRank: { rank: number; total: number } | null;
   jif: number | null;
   categories: string[];
   fsegaCategories: string[];
@@ -17,6 +19,15 @@ export type JournalQuality = {
 };
 
 const QUARTILES = ["Q1", "Q2", "Q3", "Q4"] as const;
+
+/** Parse "5/120" into a rank and total; null if malformed. */
+export function parseRank(text: string | null): { rank: number; total: number } | null {
+  const m = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(text ?? "");
+  if (!m) return null;
+  const rank = Number(m[1]);
+  const total = Number(m[2]);
+  return rank >= 1 && total >= rank ? { rank, total } : null;
+}
 
 /** Distinct non-null values. */
 function uniq(values: (string | null)[]): string[] {
@@ -37,12 +48,18 @@ export async function lookupJournalByIssn(db: Db, issns: string[]): Promise<Jour
   if (!rows.length) return null;
   const best = QUARTILES.find((q) => rows.some((r) => r.aisQuartile === q)) ?? null;
   const aisValues = rows.map((r) => r.ais).filter((v): v is number => v != null);
+  const ranks = rows
+    .filter((r) => r.aisQuartile === best)
+    .map((r) => parseRank(r.aisRank))
+    .filter((r): r is { rank: number; total: number } => r !== null)
+    .sort((a, b) => a.rank / a.total - b.rank / b.total);
   const jifValues = rows.map((r) => r.jif).filter((v): v is number => v != null);
   return {
     name: rows[0].name,
     issns: uniq(rows.flatMap((r) => [r.issn, r.eissn])),
     bestAisQuartile: best,
     bestAis: aisValues.length ? Math.max(...aisValues) : null,
+    bestAisRank: ranks[0] ?? null,
     jif: jifValues.length ? Math.max(...jifValues) : null,
     categories: uniq(rows.map((r) => r.wosCategory)),
     fsegaCategories: uniq(rows.map((r) => r.fsegaCategory)),
