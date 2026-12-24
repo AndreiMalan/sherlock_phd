@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { RUN_LIMITS } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runs } from "@/lib/db/schema";
@@ -23,7 +24,27 @@ export type RunView = {
   estimateUsd: number;
   createdAt: Date;
   finishedAt: Date | null;
+  heartbeatAt: Date | null;
 };
+
+/** JSON-safe run state for the progress view (polled by the browser). */
+export type RunSnapshot = {
+  id: string;
+  status: RunStatus;
+  step: RunStep;
+  progress: { done: number; total: number };
+  message: string | null;
+  stats: RunStats;
+  topN: number;
+  /** "running" but the worker went silent (e.g. the dev server restarted): offer Resume. */
+  stale: boolean;
+};
+
+/** The progress view's state for a run, at time `now`. */
+export function toSnapshot(r: RunView, now: Date = new Date()): RunSnapshot {
+  const stale = r.status === "running" && (!r.heartbeatAt || now.getTime() - r.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
+  return { id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, stale };
+}
 
 /** A ranked (or set-aside) paper in a run. */
 export type RankedPaper = {
@@ -45,6 +66,7 @@ function toView(r: typeof runs.$inferSelect): RunView {
     id: r.id, themes: r.themes as ThemeId[], focus: r.focus, fromYear: r.fromYear, toYear: r.toYear, topN: r.topN,
     status: r.status as RunStatus, step: r.step as RunStep, progress: r.progress as RunView["progress"], message: r.message,
     stats: r.stats as RunStats, estimateUsd: r.estimateUsd, createdAt: r.createdAt, finishedAt: r.finishedAt,
+    heartbeatAt: r.heartbeatAt,
   };
 }
 
@@ -73,4 +95,10 @@ export async function runPaperList(db: Db, runId: string, opts: { setAside?: boo
     score: rp.score as ScoreBreakdown | null, relevance: rp.relevance, reason: rp.reason, journal: rp.journal as JournalQuality | null,
     setAsideReason: rp.setAsideReason,
   }));
+}
+
+/** A stored paper's metadata by id, or null. */
+export async function paperById(db: Db, id: number): Promise<RankedPaper["paper"] | null> {
+  const [row] = await db.select({ data: papers.data }).from(papers).where(eq(papers.id, id));
+  return row ? (row.data as RankedPaper["paper"]) : null;
 }

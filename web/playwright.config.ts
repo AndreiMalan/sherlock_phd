@@ -10,6 +10,8 @@ const PORT = 3100;
  */
 export default defineConfig({
   testDir: "./e2e",
+  /** One worker: the specs share one server and database, and run in file order. */
+  workers: 1,
   globalSetup: "./e2e/global-setup.ts",
   use: { baseURL: `http://localhost:${PORT}` },
   webServer: {
@@ -17,6 +19,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { PGLITE_DIR: ".data/e2e", SHERLOCK_AGENT_MODE: "fixture", SHERLOCK_ROOT: ".data/e2e-root", ANTHROPIC_API_KEY: "" },
+    env: { PGLITE_DIR: ".data/e2e", SHERLOCK_AGENT_MODE: "fixture", SHERLOCK_ROOT: ".data/e2e-root", ANTHROPIC_API_KEY: "", OPENALEX_API_KEY: "", SEMANTIC_SCHOLAR_API_KEY: "" },
   },
 });

@@ -57,4 +57,14 @@ describe("activeSources", () => {
     expect(both.sources.map((s) => s.id)).toEqual(["openalex", "semanticscholar"]);
     expect(both.inactive).toEqual([]);
   });
+
+  it("uses only the sample source in fixture mode, even with real keys, and filters it by year", async () => {
+    const env = loadEnv({ SHERLOCK_AGENT_MODE: "fixture", OPENALEX_API_KEY: "real", SEMANTIC_SCHOLAR_API_KEY: "real" });
+    const { sources } = activeSources(env, { fetchImpl: () => { throw new Error("network must not be used"); } });
+    expect(sources).toHaveLength(1);
+    const hits = await sources[0].search("anything", { fromYear: 2024, toYear: 2024, maxResults: 3 });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.length).toBeLessThanOrEqual(3);
+    expect(hits.every((h) => h.year === 2024 && h.title.includes("(sample)"))).toBe(true);
+  });
 });
