@@ -22,6 +22,7 @@ import type { Candidate, Source } from "@/lib/sources/types";
 import { dedupe, hitsFor, type Hit } from "./dedupe";
 import { enrichWithJournals } from "./enrich";
 import { prefilter, type SetAsideReason } from "./prefilter";
+import { cachedRatings, screenContextKey, screenInputKey, storeRatings } from "@/lib/screener/cache";
 import { stepFetch, stepRead, type FulltextDeps, type ReadingStats } from "./reading-steps";
 import { planQueries } from "./queries";
 import { citationsPerYear, percentiles, scorePaper } from "./scoring";
@@ -54,6 +55,8 @@ export type RunStats = ReadingStats & IdeaStats & Partial<RadarStats> & {
   candidates?: number;
   overLimit?: number;
   unrated?: number;
+  /** Candidates whose rating was reused from an earlier run (no Screener call). */
+  screenReused?: number;
   /** Times a dead worker's step was taken over, per step (online safety limit, RUN_LIMITS.maxTakeovers). */
   takeovers?: { step: string; count: number };
 };
@@ -519,6 +522,32 @@ async function stepSelect(db: Db, run: RunRow): Promise<void> {
 }
 
 /**
+ * Mark this run's unrated candidates that an earlier run already rated under the same profile,
+ * votes and paper text (see screener/cache.ts), so only new papers go to the Screener.
+ * Returns how many were reused.
+ */
+async function reuseRatings(db: Db, runId: string, contextKeys: Map<ThemeId, string>): Promise<number> {
+  const todo = await db
+    .select({ paperId: runPapers.paperId, theme: runPapers.theme, data: papers.data })
+    .from(runPapers)
+    .innerJoin(papers, eq(papers.id, runPapers.paperId))
+    .where(and(eq(runPapers.runId, runId), isNull(runPapers.setAsideReason), eq(runPapers.screened, false)));
+  let reused = 0;
+  for (const [theme, key] of contextKeys) {
+    const mine = todo.filter((t) => t.theme === theme);
+    const hits = await cachedRatings(db, key, mine.map((t) => ({ paperId: t.paperId, inputKey: screenInputKey(t.data as FoundPaper) })));
+    if (!hits.size) continue;
+    await db.transaction(async (tx) => {
+      for (const [paperId, r] of hits) {
+        await tx.update(runPapers).set({ screened: true, relevance: r.relevance, reason: r.reason }).where(and(eq(runPapers.runId, runId), eq(runPapers.paperId, paperId)));
+      }
+    });
+    reused += hits.size;
+  }
+  return reused;
+}
+
+/**
  * Step 3: rate candidates with the Screener, one batch at a time, saving after each batch so a
  * paused or stopped run resumes with the papers not yet rated.
  */
@@ -527,6 +556,9 @@ async function stepScreen(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkp
   const examples = await examplesFor(db, run.themes as ThemeId[]);
   const candidates = and(eq(runPapers.runId, run.id), isNull(runPapers.setAsideReason));
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(runPapers).where(candidates);
+  const contextKeys = new Map([...profiles].map(([theme, p]) => [theme, screenContextKey(p, examples.get(theme)!)]));
+  const reused = await reuseRatings(db, run.id, contextKeys);
+  if (reused) await mergeStats(db, run.id, { screenReused: ((run.stats as RunStats).screenReused ?? 0) + reused });
   for (;;) {
     const [{ done }] = await db.select({ done: sql<number>`count(*)::int` }).from(runPapers).where(and(candidates, eq(runPapers.screened, true)));
     await checkpoint({ done, total });
@@ -543,6 +575,7 @@ async function stepScreen(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkp
     const theme = first.theme as ThemeId;
     const inputs = batch.map((b) => b.data as FoundPaper);
     const results = await screenPapers(deps.runner, profiles.get(theme)!, examples.get(theme)!, inputs, { runId: run.id });
+    await storeRatings(db, contextKeys.get(theme)!, batch.map((b, i) => ({ paperId: b.paperId, inputKey: screenInputKey(inputs[i]), ...results[i] })));
     await db.transaction(async (tx) => {
       for (let i = 0; i < batch.length; i++) {
         await tx

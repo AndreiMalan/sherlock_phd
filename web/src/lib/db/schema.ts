@@ -301,3 +301,21 @@ export const radarItems = pgTable(
 export type NewJournal = typeof journals.$inferInsert;
 /** Select type for journals. */
 export type JournalRow = typeof journals.$inferSelect;
+
+/**
+ * Screener ratings kept across runs. A rating is reused only for the same instructions (model +
+ * system prompt: profile and vote examples, `contextHash`) and the same paper text (`inputHash`),
+ * so editing the profile or voting makes Sherlock rate papers afresh.
+ */
+export const screenCache = pgTable(
+  "screen_cache",
+  {
+    contextHash: text("context_hash").notNull(),
+    paperId: integer("paper_id").notNull().references(() => papers.id, { onDelete: "cascade" }),
+    inputHash: text("input_hash").notNull(),
+    relevance: smallint("relevance").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.contextHash, t.paperId] })],
+);

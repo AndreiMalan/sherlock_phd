@@ -284,3 +284,41 @@ describe("weekly digest runs", () => {
     expect((await getRun(db, id2))!.stats).toMatchObject({ radarAdded: 0, radarFeedsDown: ["Feed X"] });
   });
 });
+
+describe("screening cache across runs", () => {
+  /** Run `input` to the end with a fresh counting runner; returns Screener calls and the run id. */
+  async function runOnce(sources: Source[]) {
+    const id = await createRun(db, input, { sources, inactive: [], now });
+    const r = runner();
+    expect(await advanceRun(db, id, { runner: r, sources, now })).toBe("done");
+    return { id, calls: r.calls };
+  }
+
+  it("reuses an earlier rating of the same paper under the same profile and votes, and rates only new papers", async () => {
+    const first = await runOnce([source("openalex", corpus)]);
+    expect(first.calls).toBe(2);
+    const extra = () => [...corpus(), ...Array.from({ length: 3 }, (_, i) => cand(200 + i))];
+    const second = await runOnce([source("openalex", extra)]);
+    expect(second.calls).toBe(1); // only the 3 new papers
+    const run2 = (await getRun(db, second.id))!;
+    expect(run2.stats.screenReused).toBe(26);
+    // Same ratings for the papers both runs share (ranks may shift: new papers change citation percentiles).
+    const titles = async (id: string) =>
+      (await runPaperList(db, id)).filter((p) => !/number 20[0-2] /.test(p.paper.title)).map((p) => `${p.paper.title}=${p.relevance}`).sort();
+    expect(await titles(second.id)).toEqual(await titles(first.id));
+  });
+
+  it("rates again after a vote, after a profile edit, and when a paper's abstract changed", async () => {
+    await runOnce([source("openalex", corpus)]);
+    await setVote(db, "urbanism", { doi: "10.5/y", title: "Another paper I loved", abstract: null }, 1);
+    expect((await runOnce([source("openalex", corpus)])).calls).toBe(2);
+    const { editProfile } = await import("@/lib/profile/store");
+    await editProfile(db, "urbanism", { op: "add", field: "keyword", term: "facade quality" });
+    expect((await runOnce([source("openalex", corpus)])).calls).toBe(2);
+    expect((await runOnce([source("openalex", corpus)])).calls).toBe(0);
+    const changed = () => corpus().map((c, i) => (i === 0 ? { ...c, abstract: "street view imagery, revised abstract" } : c));
+    const last = await runOnce([source("openalex", changed)]);
+    expect(last.calls).toBe(1);
+    expect((await getRun(db, last.id))!.stats.screenReused).toBe(25);
+  });
+});

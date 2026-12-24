@@ -129,6 +129,7 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
       {s.found !== undefined && (
         <p className="mt-3 text-sm text-mute">
           {plural(s.found, "paper")} found · {plural(s.candidates ?? 0, "candidate")} screened
+          {s.screenReused ? ` (${s.screenReused} reused from earlier runs)` : ""}
           {s.overLimit ? ` (${s.overLimit} more over the limit)` : ""} ·{" "}
           {Object.values(s.setAside ?? {}).reduce((a, b) => a + b, 0)} set aside
           {s.failedQueries ? ` · ${plural(s.failedQueries, "search")} failed` : ""}
