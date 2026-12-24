@@ -3,12 +3,14 @@ import { BudgetExceededError } from "@/lib/agents/errors";
 import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
 import { fixtureAnswer, sampleReaderAnswer } from "@/lib/agents/test-answers";
 import { createDb, type Db } from "@/lib/db/client";
-import { journals } from "@/lib/db/schema";
+import { journals, runs } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { saveBaseProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import type { Analysis } from "@/lib/reader/schema";
-import { advanceRun, createRun } from "@/lib/run/orchestrator";
-import { getRun } from "@/lib/run/store";
+import { advanceRun, createIdeasRun, createRun, latestRunWithGaps, nextStep, RunInputError } from "@/lib/run/orchestrator";
+import { getRun, recentRuns, SEARCH_KINDS } from "@/lib/run/store";
+import { runScopeLabel } from "@/lib/run/scope-label";
 import type { Candidate, Source } from "@/lib/sources/types";
 import { paperLabel, type PaperRef } from "./context";
 import type { SynthesizerOutput } from "./gap-schema";
@@ -147,13 +149,13 @@ describe("synthesize and ideate steps", () => {
     const id = await createRun(db, input, { sources: [source], inactive: [] });
     const r = runner();
     expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
-    // 1 synthesis, 1 generation (2 ideas per level), 3 reviews, 2 revisions (I3 is "revise" every round),
-    // then one top-up for the easy and hard levels left with 1 survivor each, and its review.
+    // 1 synthesis, 1 generation (2 easy, 2 medium, 1 hard), 3 reviews, 2 revisions (I3 is "revise"
+    // every round), then one top-up for the easy and hard levels left short, and its review.
     expect(r.calls.filter((a) => !["screener", "reader"].includes(a))).toEqual([
       "gap-synthesizer", "idea-generator", "contrarian", "idea-reviser", "contrarian", "idea-reviser", "contrarian",
       "idea-generator", "contrarian",
     ]);
-    expect((await getRun(db, id))!.stats).toMatchObject({ gapClusters: 2, ideasSurvived: 6, ideasRejected: 2 });
+    expect((await getRun(db, id))!.stats).toMatchObject({ gapClusters: 2, ideasSurvived: 5, ideasRejected: 2 });
 
     const gaps = await gapsFor(db, id, "urbanism");
     expect(gaps.map((g) => [g.position, g.cluster.title, g.cluster.ownGap])).toEqual([
@@ -166,11 +168,11 @@ describe("synthesize and ideate steps", () => {
 
     const all = await ideasFor(db, id, "urbanism");
     const [i1, i2, i3] = all;
-    // 2 survivors per level (S easy, M medium, L hard); I7 and I8 are the top-up (batch 1) for the hard and easy levels.
+    // 2 easy, 2 medium and 1 hard survivor; I6 and I7 are the top-up (batch 1) for the hard and easy levels.
     const survivors = all.filter((i) => i.status === "survived");
-    expect(survivors.map((i) => i.data.draft.effort).sort()).toEqual(["L", "L", "M", "M", "S", "S"]);
-    expect(all.map((i) => [i.position, i.data.batch])).toEqual([[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 1], [8, 1]]);
-    expect(all.slice(6).map((i) => i.data.draft.effort)).toEqual(["L", "S"]); // in the model's order
+    expect(survivors.map((i) => i.data.draft.effort).sort()).toEqual(["L", "M", "M", "S", "S"]);
+    expect(all.map((i) => [i.position, i.data.batch])).toEqual([[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 1], [7, 1]]);
+    expect(all.slice(5).map((i) => i.data.draft.effort)).toEqual(["L", "S"]); // in the model's order
     expect([i1.status, i1.round, i1.score, i1.pending]).toEqual(["survived", 1, 85, null]);
     expect(i1.data.card.venues.map((v) => v.name)).toEqual(["CITIES"]);
     expect(i1.data.card.gaps[0]).toMatchObject({ gapId: gaps[0].id, status: "open" });
@@ -181,7 +183,7 @@ describe("synthesize and ideate steps", () => {
     expect(i3.data.card.review.map((x) => x.attacks[0].rebuttal !== null)).toEqual([true, true, false]);
 
     expect((await listIdeas(db, "survived", 10)).map((i) => i.id)).toEqual(survivors.map((i) => i.id));
-    expect((await listIdeas(db, "survived", 10, "S")).map((i) => i.position)).toEqual([4, 8]);
+    expect((await listIdeas(db, "survived", 10, "S")).map((i) => i.position)).toEqual([4, 7]);
     expect((await listIdeas(db, "rejected", 10, "L")).map((i) => i.id)).toEqual([i2.id]);
     expect((await listIdeas(db, "rejected", 10)).map((i) => i.id)).toEqual([i3.id, i2.id]); // by score: 70 > 49
   });
@@ -194,7 +196,7 @@ describe("synthesize and ideate steps", () => {
     const second = runner();
     expect(await advanceRun(db, id, { runner: second, sources: [source] })).toBe("done");
     expect(second.calls).toEqual(["contrarian", "idea-reviser", "contrarian", "idea-generator", "contrarian"]); // round 2 review onwards, then the top-up
-    expect((await ideasFor(db, id, "urbanism")).map((i) => i.status)).toEqual(["survived", "rejected", "rejected", "survived", "survived", "survived", "survived", "survived"]);
+    expect((await ideasFor(db, id, "urbanism")).map((i) => i.status)).toEqual(["survived", "rejected", "rejected", "survived", "survived", "survived", "survived"]);
   });
 
   it("flags a failed idea agent and finishes the run (spec §9)", async () => {
@@ -212,7 +214,7 @@ describe("synthesize and ideate steps", () => {
     };
     expect(await advanceRun(db, id, { runner: flaky, sources: [source] })).toBe("done");
     expect((await getRun(db, id))!.stats).toMatchObject({
-      ideasSurvived: 4, ideasRejected: 2, ideaProblems: ["urbanism: idea review stopped (The answer was cut off at 12000 tokens.)"],
+      ideasSurvived: 3, ideasRejected: 2, ideaProblems: ["urbanism: idea review stopped (The answer was cut off at 12000 tokens.)"],
     });
     const i3 = (await ideasFor(db, id, "urbanism"))[2];
     expect([i3.status, i3.pending, i3.data.card.rejectedReason]).toEqual(["rejected", null, "The review could not finish: The answer was cut off at 12000 tokens."]);
@@ -246,5 +248,96 @@ describe("synthesize and ideate steps", () => {
     };
     expect(await advanceRun(db, id, { runner: noReads, sources: [source] })).toBe("done");
     expect((await getRun(db, id))!.stats).toMatchObject({ gapClusters: 0, themesWithoutPapers: ["urbanism"], ideasSurvived: 0 });
+  });
+});
+
+describe("Generate more ideas (an ideas run on an earlier run's gaps)", () => {
+  /** Like runner(), also recording each call's billed run id and prompt. */
+  function recording(failOn?: { agent: string; nth: number }) {
+    const base = runner(failOn);
+    const log: { agent: string; runId?: string; user: string }[] = [];
+    const r: AgentRunner & { log: typeof log } = {
+      mode: "live", log,
+      async run<T>(call: StructuredCall<T>) {
+        log.push({ agent: call.agent, runId: call.runId, user: call.user });
+        return base.run(call);
+      },
+    };
+    return r;
+  }
+
+  /** A finished search run with gaps and ideas (fixture answers). */
+  async function finishedRun(): Promise<string> {
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    expect(await advanceRun(db, id, { runner: runner(), sources: [source] })).toBe("done");
+    return id;
+  }
+
+  it("writes N ideas of one level from the earlier run's gaps, reviews them, and stores them under that run", async () => {
+    const sourceId = await finishedRun();
+    const before = await ideasFor(db, sourceId, "urbanism");
+    expect((await latestRunWithGaps(db, "urbanism"))!.id).toBe(sourceId);
+
+    const id = await createIdeasRun(db, { sourceRunId: sourceId, theme: "urbanism", effort: "S", count: 3 });
+    const run = (await getRun(db, id))!;
+    expect([run.kind, run.step, run.status, run.topN, run.request]).toEqual(["ideas", "ideate", "queued", 3, { sourceRunId: sourceId, theme: "urbanism", effort: "S", count: 3 }]);
+    expect(run.estimateUsd).toBeGreaterThan(0);
+
+    const r = recording();
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    // Only the idea writer and the Contrarian: no search, screening, reading, synthesis or Radar.
+    expect(r.log.map((c) => c.agent)).toEqual(["idea-generator", "contrarian"]);
+    expect(r.log.every((c) => c.runId === id)).toBe(true); // billed to the ideas run (its own cap)
+    expect(r.log[0].user).toMatch(/Propose exactly 3 easy \(effort "S"\) distinct article ideas/);
+    expect(r.log[0].user).toContain("These ideas exist already");
+    expect(r.log[0].user).toContain(before[0].data.draft.title);
+
+    const after = await ideasFor(db, sourceId, "urbanism");
+    const mine = after.filter((i) => i.data.requestId === id);
+    // The fixture has only 2 easy ideas (other levels are not used as fillers), at positions after the run's own.
+    expect(mine.map((i) => [i.position, i.data.draft.effort, i.data.batch])).toEqual([[8, "S", 2], [9, "S", 2]]);
+    expect(mine.map((i) => i.status)).toEqual(["survived", "rejected"]); // the fixture Contrarian has no verdict for I9
+    expect(mine[0].data.card.gaps.length).toBeGreaterThan(0); // linked to the earlier run's gaps
+    expect((await getRun(db, id))!.stats).toMatchObject({ ideasSurvived: 1, ideasRejected: 1 });
+    expect(after.length).toBe(before.length + 2);
+
+    // Home, Papers, Gaps and Library skip ideas runs; the label says what it wrote.
+    expect((await recentRuns(db, 5, SEARCH_KINDS)).map((x) => x.id)).toEqual([sourceId]);
+    expect((await recentRuns(db, 5)).map((x) => x.id)).toEqual([id, sourceId]);
+    expect(runScopeLabel({ themes: ["urbanism"], fromYear: 2020, toYear: 2026, focus: null }, 3, "ideas", run.request)).toBe(
+      "3 more easy ideas · Computational urbanism · from the gaps of a top 3 run",
+    );
+  });
+
+  it("resumes after a budget pause without writing the ideas twice", async () => {
+    const sourceId = await finishedRun();
+    const id = await createIdeasRun(db, { sourceRunId: sourceId, theme: "urbanism", effort: "M", count: 2 });
+    expect(await advanceRun(db, id, { runner: recording({ agent: "contrarian", nth: 1 }), sources: [source] })).toBe("paused");
+    const r = recording();
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    expect(r.log.map((c) => c.agent)).toEqual(["contrarian"]);
+    expect((await ideasFor(db, sourceId, "urbanism")).filter((i) => i.data.requestId === id).map((i) => i.data.draft.effort)).toEqual(["M", "M"]);
+  });
+
+  it("refuses bad requests and a second run while one is in progress", async () => {
+    const sourceId = await finishedRun();
+    const bad = (req: Partial<Parameters<typeof createIdeasRun>[1]>) =>
+      createIdeasRun(db, { sourceRunId: sourceId, theme: "urbanism", effort: "S", count: 3, ...req });
+    await expect(bad({ effort: "X" })).rejects.toThrow(RunInputError);
+    await expect(bad({ count: 0 })).rejects.toThrow(/Choose 1, 2, 3, 4, 5 ideas/);
+    await expect(bad({ count: 99 })).rejects.toThrow(RunInputError);
+    await expect(bad({ sourceRunId: "nope" })).rejects.toThrow(/finished run/);
+    await expect(bad({ theme: "orchestration" })).rejects.toThrow(/no gaps for this theme/);
+    const id = await bad({});
+    await db.update(runs).set({ status: "running", heartbeatAt: new Date() }).where(eq(runs.id, id));
+    await expect(bad({})).rejects.toThrow(/already in progress/);
+    // An ideas run is not a source for another one.
+    await db.update(runs).set({ status: "done" }).where(eq(runs.id, id));
+    await expect(bad({ sourceRunId: id })).rejects.toThrow(/finished run/);
+  });
+
+  it("goes from ideate straight to done", () => {
+    expect(nextStep("ideate", "ideas")).toBe("done");
+    expect(nextStep("ideate", "run")).toBe("radar");
   });
 });

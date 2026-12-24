@@ -95,7 +95,10 @@ export const runs = pgTable(
     fromYear: integer("from_year").notNull(),
     toYear: integer("to_year").notNull(),
     topN: integer("top_n").notNull(),
-    /** run (started by the user) | digest (weekly "What's new": only new papers, no ideas) */
+    /**
+     * run (started by the user) | digest (weekly "What's new": only new papers, no ideas) |
+     * ideas ("Generate more ideas": only the ideate step, on an earlier run's gaps; see `request`)
+     */
     kind: text("kind").notNull().default("run"),
     /** Digest only: papers published before this are set aside (the previous digest's start). */
     since: timestamp("since", { withTimezone: true }),
@@ -113,6 +116,8 @@ export const runs = pgTable(
     /** Counts for the run report (found, set aside by reason, screened, sources off). */
     stats: jsonb("stats").notNull().default({}),
     estimateUsd: real("estimate_usd").notNull(),
+    /** Ideas runs only: { sourceRunId, theme, effort, count } (MoreIdeasRequest). */
+    request: jsonb("request"),
     /** Last sign of life from the worker; a running run with an old heartbeat can be taken over. */
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

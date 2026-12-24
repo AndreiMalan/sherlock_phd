@@ -147,6 +147,25 @@ test("see the run's gaps, open a surviving idea, get its LaTeX outline and save 
   await expect(page).toHaveURL(/\/ideas\?status=rejected&level=easy$/);
 });
 
+test("generate 2 more hard ideas from the run's gaps, with the cost shown first", async ({ page }) => {
+  await page.goto("/ideas?level=hard");
+  const form = page.getByRole("form", { name: "Generate more ideas" });
+  await expect(form).toContainText(/from the gaps of your run of \d{4}-\d{2}-\d{2} \(no new search or reading\) · Claude: up to \$\d+\.\d{2}/);
+  const before = await page.getByRole("region", { name: "Ideas" }).getByRole("article").count();
+  await form.getByLabel("How many").selectOption("2");
+  await expect(form.getByRole("radio", { name: "Hard" })).toBeChecked(); // follows the level filter
+  await form.getByRole("button", { name: "Generate" }).click();
+
+  const progress = page.getByRole("region", { name: "Run progress" });
+  await expect(progress.getByRole("heading", { name: "Your new ideas are ready" })).toBeVisible({ timeout: 60_000 });
+  await expect(progress).toContainText("2 more hard ideas · Computational urbanism");
+  await expect(progress).toContainText(/survived the Contrarian/);
+  await expect.poll(() => page.getByRole("region", { name: "Ideas" }).getByRole("article").count()).toBeGreaterThan(before);
+  // The ranked papers on Home are still those of the search run.
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Your new ideas are ready" })).toHaveCount(0);
+});
+
 test("see the AI Radar from the run, filter it, follow a gap link, and refresh with nothing new", async ({ page }) => {
   await page.goto("/radar");
   await expect(page.getByRole("heading", { level: 1, name: "AI Radar" })).toBeVisible();

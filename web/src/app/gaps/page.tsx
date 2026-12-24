@@ -6,7 +6,7 @@ import { getTheme } from "@/lib/config/themes";
 import { UI_DEFAULTS } from "@/lib/config/ui";
 import { getDb } from "@/lib/db/client";
 import { gapsFor, ideasFor, type StoredGap, type StoredIdea } from "@/lib/ideas/store";
-import { getRun, recentRuns, runProfiles } from "@/lib/run/store";
+import { getRun, recentRuns, SEARCH_KINDS, runProfiles } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 
 const CARD = "rounded-[22px] border border-line bg-card p-6";
@@ -68,7 +68,7 @@ async function Gaps({ searchParams }: { searchParams: SearchParams }) {
   await io();
   const want = (await searchParams).run;
   const db = await getDb();
-  const runs = (await recentRuns(db, UI_DEFAULTS.recentRuns)).filter((r) => r.status === "done");
+  const runs = (await recentRuns(db, UI_DEFAULTS.recentRuns, SEARCH_KINDS)).filter((r) => r.status === "done");
   const run = typeof want === "string" ? await getRun(db, want) : (runs[0] ?? null);
   if (!run) {
     return (

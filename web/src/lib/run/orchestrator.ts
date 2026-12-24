@@ -3,14 +3,14 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { BudgetExceededError } from "@/lib/agents/errors";
 import type { AgentRunner } from "@/lib/agents/runner";
 import { DIGEST } from "@/lib/config/radar";
-import { READER, RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
+import { IDEA_LEVELS, MORE_IDEAS, READER, RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
 import { THEME_IDS, type ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
-import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
+import { gaps, papers, runPapers, runQueries, runs } from "@/lib/db/schema";
 import { feedbackExamples, paperKey } from "@/lib/feedback/store";
 import type { JournalQuality } from "@/lib/jcr/lookup";
 import { savedPaperRefs } from "@/lib/library/store";
-import { estimateIdeasUsd, stepIdeate, stepSynthesize, type IdeaStats } from "@/lib/ideas/steps";
+import { estimateIdeasUsd, estimateMoreIdeasUsd, stepIdeate, stepMoreIdeas, stepSynthesize, type IdeaStats, type MoreIdeasRequest } from "@/lib/ideas/steps";
 import { getProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { estimateRadarUsd } from "@/lib/radar/agent";
@@ -28,8 +28,11 @@ import { planQueries } from "./queries";
 import { citationsPerYear, percentiles, scorePaper } from "./scoring";
 import type { FoundPaper } from "./types";
 
-/** run = started from the Home form; digest = the weekly "What's new" (only new papers, no ideas). */
-export type RunKind = "run" | "digest";
+/**
+ * run = started from the Home form; digest = the weekly "What's new" (only new papers, no ideas);
+ * ideas = "Generate more ideas" on the Ideas tab (only the ideate step, on an earlier run's gaps).
+ */
+export type RunKind = "run" | "digest" | "ideas";
 
 /** What the user chose on the Home form (or the digest's fixed settings). */
 export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; toYear: number; topN: number; kind?: RunKind };
@@ -42,6 +45,8 @@ export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read",
 export type RunStep = (typeof RUN_STEPS)[number];
 /** Steps a digest skips (gaps and ideas cost the most; the user runs them from Home). */
 const DIGEST_SKIPS: RunStep[] = ["synthesize", "ideate"];
+/** The steps an ideas run does (it starts at ideate; everything before was done by the earlier run). */
+const IDEAS_STEPS: RunStep[] = ["ideate", "done"];
 
 /** Counts for the run report. */
 export type RunStats = ReadingStats & IdeaStats & Partial<RadarStats> & {
@@ -212,6 +217,42 @@ export async function createRun(
   return id;
 }
 
+/**
+ * Create an ideas run ("Generate more ideas"): `count` ideas of one level for one theme of a
+ * finished search run, from its stored gaps, analyses and journals, with the profile it ran with.
+ * Throws RunInputError for a bad request or while another run is in progress.
+ */
+export async function createIdeasRun(db: Db, req: MoreIdeasRequest, deps: { now?: () => Date } = {}): Promise<string> {
+  const now = deps.now?.() ?? new Date();
+  if (!IDEA_LEVELS.some((l) => l.code === req.effort)) throw new RunInputError("Choose Easy, Medium or Hard.");
+  if (!(MORE_IDEAS.countOptions as readonly number[]).includes(req.count)) throw new RunInputError(`Choose ${MORE_IDEAS.countOptions.join(", ")} ideas.`);
+  const [source] = await db.select().from(runs).where(eq(runs.id, req.sourceRunId));
+  if (!source || source.kind !== "run" || source.status !== "done") throw new RunInputError("Choose a finished run.");
+  const profile = (source.profiles as ThemeProfile[]).find((p) => p.theme === req.theme);
+  const [gap] = await db.select({ id: gaps.id }).from(gaps).where(and(eq(gaps.runId, source.id), eq(gaps.theme, req.theme))).limit(1);
+  if (!profile || !gap) throw new RunInputError("That run has no gaps for this theme yet.");
+  if (await runInProgress(db, now)) throw new RunInputError("A run is already in progress. Wait for it to finish or stop it.");
+  const id = randomUUID();
+  await db.insert(runs).values({
+    id, themes: [req.theme], focus: source.focus, fromYear: source.fromYear, toYear: source.toYear, topN: source.topN,
+    kind: "ideas", status: "queued", step: "ideate", profiles: [profile], request: req, createdAt: now,
+    estimateUsd: estimateMoreIdeasUsd(req.count, source.topN), stats: {},
+  });
+  return id;
+}
+
+/** The newest finished search run with gaps for `theme`: what "Generate more ideas" writes from; null before any. */
+export async function latestRunWithGaps(db: Db, theme: ThemeId): Promise<{ id: string; topN: number; createdAt: Date } | null> {
+  const [row] = await db
+    .selectDistinct({ id: runs.id, topN: runs.topN, createdAt: runs.createdAt })
+    .from(runs)
+    .innerJoin(gaps, eq(gaps.runId, runs.id))
+    .where(and(eq(runs.kind, "run"), eq(runs.status, "done"), eq(gaps.theme, theme)))
+    .orderBy(desc(runs.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Message on a run the user stopped. */
 const STOPPED_MESSAGE = "Stopped. Resume to continue where it left off.";
 
@@ -336,6 +377,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       else if (step === "fetch") await mergeStats(db, runId, deps.fulltext ? await stepFetch(db, run, deps.fulltext, checkpoint) : {});
       else if (step === "read") await mergeStats(db, runId, await stepRead(db, run, deps.runner, checkpoint));
       else if (step === "synthesize") await mergeStats(db, runId, await stepSynthesize(db, run, deps.runner, checkpoint));
+      else if (step === "ideate" && run.kind === "ideas") await mergeStats(db, runId, await stepMoreIdeas(db, run, deps.runner, checkpoint));
       else if (step === "ideate") await mergeStats(db, runId, await stepIdeate(db, run, deps.runner, checkpoint));
       else if (step === "radar") await mergeStats(db, runId, await stepRadar(db, run, deps, checkpoint));
       await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
@@ -363,10 +405,10 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
 type RunRow = typeof runs.$inferSelect;
 type Checkpoint = (progress?: { done: number; total: number }) => Promise<void>;
 
-/** The step after `step` for this kind of run (a digest skips gaps and ideas). */
+/** The step after `step` for this kind of run (a digest skips gaps and ideas; an ideas run ends after ideate). */
 export function nextStep(step: RunStep, kind: RunKind): RunStep {
   let i = RUN_STEPS.indexOf(step) + 1;
-  while (kind === "digest" && DIGEST_SKIPS.includes(RUN_STEPS[i])) i++;
+  while ((kind === "digest" && DIGEST_SKIPS.includes(RUN_STEPS[i])) || (kind === "ideas" && !IDEAS_STEPS.includes(RUN_STEPS[i]))) i++;
   return RUN_STEPS[i];
 }
 

@@ -2,7 +2,13 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { io } from "next/cache";
 import { IdeaSummaryCard } from "@/components/idea-card";
-import { IDEA_LEVELS } from "@/lib/config/run";
+import { MoreIdeasForm, type MoreIdeasSource } from "@/components/more-ideas";
+import { IDEA_LEVELS, MORE_IDEAS } from "@/lib/config/run";
+import { THEME_IDS, getTheme } from "@/lib/config/themes";
+import type { Db } from "@/lib/db/client";
+import { estimateMoreIdeasUsd } from "@/lib/ideas/steps";
+import { latestRunWithGaps } from "@/lib/run/orchestrator";
+import { recentRuns, toSnapshot, type RunSnapshot } from "@/lib/run/store";
 import { UI_DEFAULTS } from "@/lib/config/ui";
 import { getDb } from "@/lib/db/client";
 import { listIdeas } from "@/lib/ideas/store";
@@ -13,6 +19,24 @@ const PILL = "rounded-full px-3 py-1 text-sm";
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 
+/** Themes "Generate more ideas" can write for (their newest run with gaps), with the estimate per count. */
+async function moreIdeasSources(db: Db): Promise<MoreIdeasSource[]> {
+  const out: MoreIdeasSource[] = [];
+  for (const theme of THEME_IDS) {
+    const run = await latestRunWithGaps(db, theme);
+    if (!run) continue;
+    const estimates = Object.fromEntries(MORE_IDEAS.countOptions.map((n) => [n, estimateMoreIdeasUsd(n, run.topN)]));
+    out.push({ theme, label: getTheme(theme).label, runDate: run.createdAt.toISOString().slice(0, 10), topN: run.topN, estimates });
+  }
+  return out;
+}
+
+/** The newest ideas run when it has not finished (its progress is shown again after a reload). */
+async function activeIdeasRun(db: Db): Promise<RunSnapshot | null> {
+  const [run] = await recentRuns(db, 1, ["ideas"]);
+  return run && run.status !== "done" ? toSnapshot(run) : null;
+}
+
 /** Survived ideas by score, or (`?status=rejected`) the rejected ones with the reason. */
 async function IdeaList({ searchParams }: { searchParams: SearchParams }) {
   await io();
@@ -20,7 +44,11 @@ async function IdeaList({ searchParams }: { searchParams: SearchParams }) {
   const rejected = params.status === "rejected";
   const level = IDEA_LEVELS.find((l) => l.key === params.level);
   const db = await getDb();
-  const list = await listIdeas(db, rejected ? "rejected" : "survived", UI_DEFAULTS.ideasListed, level?.code);
+  const [list, sources, active] = await Promise.all([
+    listIdeas(db, rejected ? "rejected" : "survived", UI_DEFAULTS.ideasListed, level?.code),
+    moreIdeasSources(db),
+    activeIdeasRun(db),
+  ]);
   /** Link keeping the other filter. */
   const href = (status: string | null, lvl: string | null) => {
     const q = new URLSearchParams();
@@ -54,6 +82,7 @@ async function IdeaList({ searchParams }: { searchParams: SearchParams }) {
           ))}
         </nav>
         {level && <p className="mt-2 text-xs text-mute">{level.label}: ≈ {level.months} months, aimed at {level.aim}.</p>}
+        <MoreIdeasForm sources={sources} active={active} pollMs={UI_DEFAULTS.pollMs} defaultEffort={level?.code} />
       </section>
       <section aria-label={rejected ? "Rejected ideas" : "Ideas"} className="space-y-3">
         {list.map((idea) => (

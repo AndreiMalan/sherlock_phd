@@ -5,7 +5,7 @@ import { getTheme, type ThemeId } from "@/lib/config/themes";
 import { UI_DEFAULTS } from "@/lib/config/ui";
 import { getDb } from "@/lib/db/client";
 import { paperKey, votesFor, type Vote } from "@/lib/feedback/store";
-import { getRun, recentRuns, runPaperList, type RankedPaper, type RunView } from "@/lib/run/store";
+import { getRun, recentRuns, SEARCH_KINDS, runPaperList, type RankedPaper, type RunView } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 import { PaperCard } from "@/components/paper-card";
 import { SaveButton } from "@/components/save-button";
@@ -106,7 +106,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
   await io();
   const f = readFilters(await searchParams);
   const db = await getDb();
-  const runs = (await recentRuns(db, UI_DEFAULTS.recentRuns)).filter((r) => r.status === "done");
+  const runs = (await recentRuns(db, UI_DEFAULTS.recentRuns, SEARCH_KINDS)).filter((r) => r.status === "done");
   const run = f.run ? await getRun(db, f.run) : (runs[0] ?? null);
   if (!run) {
     return (

@@ -13,8 +13,11 @@ export type StoredGap = { id: number; runId: string; theme: ThemeId; position: n
 export type IdeaStatus = "draft" | "survived" | "rejected";
 
 /** What an idea row keeps: the draft with refs (for revisions) and the resolved card. */
-/** An idea's draft and card; `batch` 0 = first generation, 1+ = top-ups replacing rejected ideas. */
-export type IdeaData = { draft: IdeaDraft; card: IdeaCard; batch?: number };
+/**
+ * An idea's draft and card; `batch` 0 = first generation, 1+ = top-ups or "Generate more ideas";
+ * `requestId` = the ideas run that wrote it ("Generate more ideas"), absent for a run's own ideas.
+ */
+export type IdeaData = { draft: IdeaDraft; card: IdeaCard; batch?: number; requestId?: string };
 
 /** A stored idea. */
 export type StoredIdea = {

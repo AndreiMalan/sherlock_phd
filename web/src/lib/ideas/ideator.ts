@@ -107,6 +107,15 @@ function historyBlock(i: StoredIdea): string {
   return rounds ? `<history ref="${ideaRef(i)}">\n${rounds}\n</history>` : "";
 }
 
+/**
+ * Output ceiling of a call about `n` ideas: `maxTokensPerIdea` each, at least `minMaxTokens`, at
+ * most the full run's `maxTokens` (only tokens produced are billed; the ceiling bounds a runaway
+ * answer and the estimate).
+ */
+export function outputCap(n: number, c: { maxTokensPerIdea: number; minMaxTokens: number; maxTokens: number }): number {
+  return Math.min(c.maxTokens, Math.max(c.minMaxTokens, n * c.maxTokensPerIdea));
+}
+
 /** "- Easy (effort "S", about 1–3 months): aimed at …", one line per level. */
 function levelLines(): string {
   return IDEA_LEVELS.map((l) => `- ${l.label} (effort "${l.code}", about ${l.months} months): aimed at ${l.aim}.`).join("\n");
@@ -114,9 +123,10 @@ function levelLines(): string {
 
 /**
  * Keep at most `counts[level]` ideas per level, in the model's order. Extra ideas of a level fill
- * levels the model under-delivered, so a slightly off answer still yields the asked total.
+ * levels the model under-delivered, so a slightly off answer still yields the asked total; with
+ * `strict` they are dropped (the user asked for one level).
  */
-export function takePerLevel(ideas: IdeaDraft[], counts: Record<string, number>): IdeaDraft[] {
+export function takePerLevel(ideas: IdeaDraft[], counts: Record<string, number>, opts: { strict?: boolean } = {}): IdeaDraft[] {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const left = { ...counts };
   const kept: IdeaDraft[] = [];
@@ -127,34 +137,37 @@ export function takePerLevel(ideas: IdeaDraft[], counts: Record<string, number>)
       kept.push(i);
     } else spare.push(i);
   }
-  return [...kept, ...spare].slice(0, total);
+  return (opts.strict ? kept : [...kept, ...spare]).slice(0, total);
 }
 
-/** Ideas wanted per level code by default: `IDEATOR.ideasPerLevel` each. */
+/** Ideas wanted per level code in a run: each level's `perRun` (2 easy, 2 medium, 1 hard). */
 export function defaultLevelCounts(): Record<string, number> {
-  return Object.fromEntries(IDEA_LEVELS.map((l) => [l.code, IDEATOR.ideasPerLevel]));
+  return Object.fromEntries(IDEA_LEVELS.map((l) => [l.code, l.perRun]));
 }
 
 /**
- * Generate a theme's ideas: by default `IDEATOR.ideasPerLevel` per difficulty level; `want` asks
- * for specific counts per level (top-ups), `avoidTitles` lists ideas that exist already.
+ * Generate a theme's ideas: by default each level's `perRun`; `want` asks
+ * for specific counts per level (top-ups, "Generate more ideas"), `avoidTitles` lists ideas that
+ * exist already, `strict` drops ideas of other levels, `maxTokens` lowers the output ceiling.
  */
 export async function generateIdeas(
   runner: AgentRunner,
   ctx: IdeationContext,
-  opts: { runId?: string; want?: Record<string, number>; avoidTitles?: string[] } = {},
+  opts: { runId?: string; want?: Record<string, number>; avoidTitles?: string[]; strict?: boolean; maxTokens?: number } = {},
 ): Promise<IdeaDraft[]> {
   const system = buildIdeatorSystem(ctx);
   const counts = opts.want ?? defaultLevelCounts();
   const asked = IDEA_LEVELS.filter((l) => (counts[l.code] ?? 0) > 0).map((l) => `${counts[l.code]} ${l.label.toLowerCase()} (effort "${l.code}")`);
-  const avoid = opts.avoidTitles?.length ? `\n\nThese ideas exist already; propose different ones:\n${opts.avoidTitles.map((t) => `- ${xml(t)}`).join("\n")}` : "";
+  const maxTokens = opts.maxTokens ?? IDEATOR.maxTokens;
+  const titles = (opts.avoidTitles ?? []).slice(-IDEATOR.maxAvoidTitles); // the newest ones
+  const avoid = titles.length ? `\n\nThese ideas exist already; propose different ones:\n${titles.map((t) => `- ${xml(t)}`).join("\n")}` : "";
   const user = `${contextBlock(ctx)}${avoid}\n\nPropose exactly ${asked.join(", ")} distinct article ideas, strongest first within each level.`;
   const out = await runner.run({
     agent: IDEATOR.agent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
-    schema: IdeaGeneratorOutputSchema, maxTokens: IDEATOR.maxTokens, effort: IDEATOR.effort, runId: opts.runId,
-    estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, IDEATOR.maxTokens),
+    schema: IdeaGeneratorOutputSchema, maxTokens, effort: IDEATOR.effort, runId: opts.runId,
+    estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, maxTokens),
   });
-  return takePerLevel(out.ideas, counts);
+  return takePerLevel(out.ideas, counts, { strict: opts.strict });
 }
 
 /** Revise ideas the Contrarian marked "revise": a rebuttal per attack and a revised idea. */
@@ -162,10 +175,11 @@ export async function reviseIdeas(runner: AgentRunner, ctx: IdeationContext, lis
   const system = buildIdeatorSystem(ctx);
   const items = list.map((i) => `${ideaBlock(i)}\n${historyBlock(i)}`).join("\n");
   const user = `${contextBlock(ctx)}\n\n<ideas_to_revise>\n${items}\n</ideas_to_revise>\n\nFor each idea, answer every attack of its last round (one rebuttal each, in order: how the revised idea answers it, or why the attack does not hold) and give the full revised idea. Keep what was not attacked.`;
+  const maxTokens = outputCap(list.length, IDEATOR);
   return runner.run({
     agent: IDEATOR.reviseAgent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
-    schema: ReviserOutputSchema, maxTokens: IDEATOR.maxTokens, effort: IDEATOR.effort, runId: opts.runId,
-    estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, IDEATOR.maxTokens),
+    schema: ReviserOutputSchema, maxTokens, effort: IDEATOR.effort, runId: opts.runId,
+    estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, maxTokens),
   });
 }
 
@@ -199,10 +213,11 @@ export async function reviewIdeas(runner: AgentRunner, ctx: IdeationContext, lis
   const system = buildContrarianSystem(ctx);
   const items = list.map((i) => `${ideaBlock(i)}\n${historyBlock(i)}`).join("\n");
   const user = `${contextBlock(ctx)}\n\n<ideas>\n${items}\n</ideas>\n\nReview every idea (refs ${list.map(ideaRef).join(", ")}).`;
+  const maxTokens = outputCap(list.length, CONTRARIAN);
   return runner.run({
     agent: CONTRARIAN.agent, model: CONTRARIAN.model, system, cacheSystem: true, stream: true, user,
-    schema: ContrarianOutputSchema, maxTokens: CONTRARIAN.maxTokens, effort: CONTRARIAN.effort, runId: opts.runId,
-    estimateUsd: estimateCallUsd(CONTRARIAN.model, system.length + user.length, CONTRARIAN.maxTokens),
+    schema: ContrarianOutputSchema, maxTokens, effort: CONTRARIAN.effort, runId: opts.runId,
+    estimateUsd: estimateCallUsd(CONTRARIAN.model, system.length + user.length, maxTokens),
   });
 }
 

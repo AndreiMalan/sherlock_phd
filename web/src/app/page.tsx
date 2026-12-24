@@ -12,7 +12,7 @@ import { UI_DEFAULTS } from "@/lib/config/ui";
 import { digestInput, estimateRun, RunInputError } from "@/lib/run/orchestrator";
 import { whatsNew } from "@/lib/radar/whats-new";
 import { plural } from "@/lib/text";
-import { recentRuns, toSnapshot } from "@/lib/run/store";
+import { recentRuns, SEARCH_KINDS, toSnapshot } from "@/lib/run/store";
 import { activeSources } from "@/lib/sources/registry";
 import { getKeyStatuses, requiredKeysReady } from "@/lib/settings/key-status";
 import { BudgetMeter } from "@/components/budget-meter";
@@ -68,7 +68,7 @@ async function Runs() {
       choices.push({ value: o.value, label: o.label, estimate: null, unavailable: e instanceof RunInputError ? e.message : "Unavailable." });
     }
   }
-  const [latest] = await recentRuns(db, 1);
+  const [latest] = await recentRuns(db, 1, SEARCH_KINDS);
   const active = latest && latest.status !== "done" ? toSnapshot(latest, now) : null;
   const years = Array.from({ length: UI_DEFAULTS.selectableYears }, (_, i) => year - UI_DEFAULTS.selectableYears + 1 + i);
   return (

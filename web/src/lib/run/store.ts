@@ -1,5 +1,5 @@
 import type { RunScope } from "./scope-label";
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { RUN_LIMITS } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
@@ -9,6 +9,7 @@ import type { ThemeProfile } from "@/lib/profile/schema";
 import type { RunKind, RunStats, RunStatus, RunStep } from "./orchestrator";
 import type { ScoreBreakdown } from "./scoring";
 import type { FoundPaper } from "./types";
+import type { MoreIdeasRequest } from "@/lib/ideas/steps";
 
 /** A run as the UI shows it. */
 export type RunView = {
@@ -32,6 +33,8 @@ export type RunView = {
   heartbeatAt: Date | null;
   /** The user pressed Stop and the run has not stopped yet. */
   stopRequested: boolean;
+  /** Ideas runs only: what "Generate more ideas" asked for. */
+  request: MoreIdeasRequest | null;
 };
 
 /** JSON-safe run state for the progress view (polled by the browser). */
@@ -48,6 +51,8 @@ export type RunSnapshot = {
   stale: boolean;
   /** Themes, years and focus, for the "what is analysed" line (absent on a just-started placeholder). */
   scope?: RunScope;
+  /** Ideas runs only: what "Generate more ideas" asked for. */
+  request?: MoreIdeasRequest | null;
 };
 
 /** The progress view's state for a run, at time `now`. */
@@ -55,7 +60,7 @@ export function toSnapshot(r: RunView, now: Date = new Date()): RunSnapshot {
   const stale = r.status === "running" && (!r.heartbeatAt || now.getTime() - r.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
   return {
     id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, kind: r.kind, stale,
-    scope: { themes: r.themes, fromYear: r.fromYear, toYear: r.toYear, focus: r.focus },
+    scope: { themes: r.themes, fromYear: r.fromYear, toYear: r.toYear, focus: r.focus }, request: r.request,
   };
 }
 
@@ -82,7 +87,7 @@ function toView(r: typeof runs.$inferSelect): RunView {
     kind: r.kind as RunKind, since: r.since,
     status: r.status as RunStatus, step: r.step as RunStep, progress: r.progress as RunView["progress"], message: r.message,
     stats: r.stats as RunStats, estimateUsd: r.estimateUsd, createdAt: r.createdAt, finishedAt: r.finishedAt,
-    heartbeatAt: r.heartbeatAt, stopRequested: r.stopRequested,
+    heartbeatAt: r.heartbeatAt, stopRequested: r.stopRequested, request: (r.request as MoreIdeasRequest | null) ?? null,
   };
 }
 
@@ -98,10 +103,17 @@ export async function runProfiles(db: Db, id: string): Promise<ThemeProfile[]> {
   return (row?.profiles as ThemeProfile[] | undefined) ?? [];
 }
 
-/** The most recent runs, newest first. */
-export async function recentRuns(db: Db, limit: number): Promise<RunView[]> {
-  return (await db.select().from(runs).orderBy(desc(runs.createdAt)).limit(limit)).map(toView);
+/**
+ * The most recent runs, newest first. `kinds` limits them (Home, Papers, Gaps and Library skip
+ * "ideas" runs, which have no papers of their own).
+ */
+export async function recentRuns(db: Db, limit: number, kinds?: RunKind[]): Promise<RunView[]> {
+  const rows = await db.select().from(runs).where(kinds ? inArray(runs.kind, kinds) : undefined).orderBy(desc(runs.createdAt)).limit(limit);
+  return rows.map(toView);
 }
+
+/** Run kinds that searched papers (everything but "Generate more ideas"). */
+export const SEARCH_KINDS: RunKind[] = ["run", "digest"];
 
 /** A run's papers: ranked candidates best first, or (with `setAside`) the papers set aside. */
 export async function runPaperList(db: Db, runId: string, opts: { setAside?: boolean; limit?: number } = {}): Promise<RankedPaper[]> {

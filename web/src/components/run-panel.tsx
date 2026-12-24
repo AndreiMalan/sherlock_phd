@@ -29,6 +29,13 @@ const STEP_LABEL: Record<RunSnapshot["step"], string> = {
   done: "Done",
 };
 
+/** Heading of a finished run, by kind. */
+const DONE_LABEL: Record<RunSnapshot["kind"], string> = {
+  run: "Your ranked papers are ready",
+  digest: "Your weekly digest is ready",
+  ideas: "Your new ideas are ready",
+};
+
 /** Upper-bound estimate line under the Run button. */
 function EstimateLine({ estimate }: { estimate: RunEstimate | null }) {
   if (!estimate) return null;
@@ -94,9 +101,9 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
             {run.status === "done" ? "Finished" : run.status === "stopped" ? "Stopped" : run.status === "paused" ? "Paused" : run.stale ? "Interrupted" : "Running"}
           </p>
           <h2 className="text-lg font-semibold">
-            {run.status !== "done" ? STEP_LABEL[run.step] : run.kind === "digest" ? "Your weekly digest is ready" : "Your ranked papers are ready"}
+            {run.status !== "done" ? STEP_LABEL[run.step] : DONE_LABEL[run.kind]}
           </h2>
-          {run.scope && <p className="text-sm text-mute">{runScopeLabel(run.scope, run.topN, run.kind)}</p>}
+          {run.scope && <p className="text-sm text-mute">{runScopeLabel(run.scope, run.topN, run.kind, run.request)}</p>}
         </div>
         <div className="flex gap-2">
           {live && (
@@ -109,7 +116,7 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
               Resume
             </button>
           )}
-          {run.status === "done" && (
+          {run.status === "done" && run.kind !== "ideas" && (
             <Link className={BTN} href={`/papers?run=${run.id}`}>
               See top {run.topN}
             </Link>
@@ -140,6 +147,12 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
           AI Radar: {s.radarProblem ? `not updated (${s.radarProblem})` : `${plural(s.radarAdded ?? 0, "new item")}`}
           {s.radarWaiting ? ` · ${s.radarWaiting} more next time` : ""}
           {s.radarFeedsDown?.length ? ` · unavailable: ${s.radarFeedsDown.join(", ")}` : ""}
+        </p>
+      )}
+      {run.kind === "ideas" && run.status === "done" && (
+        <p className="mt-3 text-sm text-mute">
+          {plural(s.ideasSurvived ?? 0, "idea")} survived the Contrarian · {s.ideasRejected ?? 0} rejected
+          {s.ideaProblems?.length ? ` · ${s.ideaProblems.join("; ")}` : ""}
         </p>
       )}
       {run.message && <p className="mt-3 text-sm text-warn" role="status">{run.message}</p>}

@@ -11,7 +11,7 @@ import { savedIdeas } from "@/lib/ideas/store";
 import { listSavedPapers } from "@/lib/library/store";
 import type { Analysis } from "@/lib/reader/schema";
 import { getAnalysis } from "@/lib/reader/store";
-import { recentRuns, runPaperList } from "@/lib/run/store";
+import { recentRuns, SEARCH_KINDS, runPaperList } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 import { BasisLine, SummaryParagraphs } from "@/components/analysis-view";
 import { ScanButton, UnmatchedTray } from "@/components/fulltext-tray";
@@ -90,7 +90,7 @@ async function matchChoices(db: Db): Promise<{ paperId: number; label: string }[
   const out = new Map<number, string>();
   const label = (p: { title: string; year: number | null }) => `${p.title}${p.year ? ` (${p.year})` : ""}`;
   for (const s of await listSavedPapers(db)) out.set(s.paperId, label(s.paper));
-  for (const run of (await recentRuns(db, UI_DEFAULTS.recentRuns)).filter((r) => r.status === "done")) {
+  for (const run of (await recentRuns(db, UI_DEFAULTS.recentRuns, SEARCH_KINDS)).filter((r) => r.status === "done")) {
     for (const p of await runPaperList(db, run.id, { limit: run.topN })) if (!out.has(p.paperId)) out.set(p.paperId, label(p.paper));
   }
   return [...out].map(([paperId, l]) => ({ paperId, label: l })).sort((a, b) => a.label.localeCompare(b.label));
