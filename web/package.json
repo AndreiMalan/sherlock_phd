@@ -14,12 +14,14 @@
     "test:coverage": "vitest run --coverage --coverage.include='src/lib/**' --coverage.include='src/app/**/actions.ts' --coverage.exclude='**/*.test.ts'"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.4",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

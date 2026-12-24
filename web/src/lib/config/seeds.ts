@@ -1,0 +1,43 @@
+import type { ThemeId } from "./themes";
+
+/** One place Sherlock reads seed material from (paths relative to SHERLOCK_ROOT). */
+export type SeedSource = {
+  path: string;
+  kind: "pdf" | "tex" | "bib" | "selection";
+  themes: ThemeId[];
+  /** True for the user's own writing: its gaps become "your gaps". */
+  own: boolean;
+  /** For folders: scan subfolders too. */
+  recursive?: boolean;
+};
+
+/** The user's seed material (spec §5.3). Order matters: earlier sources win the size budget. */
+export const SEED_SOURCES: SeedSource[] = [
+  { path: "Assignment_Andrei_Malan/Paper_Andrei_Malan.tex", kind: "tex", themes: ["urbanism"], own: true },
+  {
+    path: "GEBA2026_paper_Andrei_Malan_Dan_Sitar_Diana_Ghenie.pdf",
+    kind: "pdf",
+    themes: ["urbanism", "orchestration"],
+    own: true,
+  },
+  { path: "Literature_review/Literature_Review_first_final_draft.pdf", kind: "pdf", themes: ["urbanism"], own: true },
+  { path: "Assignment_Andrei_Malan/Article_selection.xlsx", kind: "selection", themes: ["urbanism"], own: false },
+  { path: "Assignment_Andrei_Malan/Paper_Andrei_Malan.bib", kind: "bib", themes: ["urbanism"], own: false },
+  { path: "Literature_review", kind: "pdf", themes: ["urbanism"], own: false, recursive: true },
+];
+
+/** File names never used as seeds (user-marked discards, admin documents, slide decks). */
+export const SEED_EXCLUDE_PATTERNS: RegExp[] = [
+  /^useless_/i,
+  /^old_/i,
+  /^final exam requirements/i,
+  /^GEBA_2026\.pdf$/i,
+];
+
+/** Size limits that keep the Profile Builder prompt small (spec §8). */
+export const SEED_LIMITS = {
+  pdfPages: 2,
+  maxCharsPerDoc: 3500,
+  maxCharsOwnDoc: 9000,
+  maxTotalChars: 220_000,
+} as const;
