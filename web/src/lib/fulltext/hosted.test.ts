@@ -43,11 +43,11 @@ describe("browser extraction", () => {
   });
 
   it("extracts the pages of a picked PDF, and explains unusable files", async () => {
-    const ok = await preparePdf(new File([makePdf([body, body])], "paper.pdf"));
+    const ok = await preparePdf(new File([new Uint8Array(makePdf([body, body]))], "paper.pdf"));
     expect(ok).toMatchObject({ name: "paper.pdf", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect("pages" in ok && ok.pages.length).toBe(2);
     expect(await preparePdf(new File(["not a pdf"], "x.pdf"))).toEqual({ name: "x.pdf", problem: "not a PDF file" });
-    expect(await preparePdf(new File([makePdf(["short"])], "scan.pdf"))).toMatchObject({ problem: expect.stringContaining("no text layer") });
+    expect(await preparePdf(new File([new Uint8Array(makePdf(["short"]))], "scan.pdf"))).toMatchObject({ problem: expect.stringContaining("no text layer") });
     const big = { name: "big.pdf", size: FULLTEXT_LIMITS.maxBytes + 1 } as File;
     expect(await preparePdf(big)).toMatchObject({ problem: expect.stringContaining("larger than") });
   });
