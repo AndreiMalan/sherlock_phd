@@ -87,6 +87,48 @@ From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts
 - Runs now default to the **top 5** (10/15/20 still selectable).
 - CLI: `npx tsx --env-file=.env.local scripts/radar.ts` fetches the feeds and lists what a refresh would analyse (no cost); add `--live` to analyse them.
 
+## Guide, Add PDFs, password lock (Phase 7)
+
+- **Guide** tab: every workflow step by step, with its cost (the same estimates as the buttons, plus your own averages once something has run).
+- **Library → Add PDFs**: the browser reads the PDF's text and sends only the text; the file stays on your computer. Works locally and online. On your computer, *Scan folder* still works too.
+- **Password lock**: set `APP_PASSWORD` and `SESSION_SECRET` (32+ random characters). Unset = no lock (fine on your own computer, never online). Settings → *Lock Sherlock* signs a browser out; changing the password signs every browser out.
+
+## Deploy (Vercel + Neon)
+
+Online, Sherlock runs on Vercel (free Hobby plan) with a Neon Postgres database (free plan).
+Your keys are typed only into the Vercel dashboard, never into code or chat.
+
+1. **Accounts.** Sign up at https://vercel.com/signup with *Continue with GitHub* (the account that owns the `sherlock_phd` repo). Neon is created from inside Vercel in step 3, so no separate Neon sign-up is needed (https://neon.com if you prefer to manage it there).
+2. **Import the project.** Vercel → *Add New… → Project* → import `sherlock_phd`. Set **Root Directory** to `web`. Framework: Next.js (detected). Don't deploy yet: open *Environment Variables* first, or deploy and let the first build fail; both are fine.
+3. **Database.** In the project → *Storage* → *Create Database* → **Neon** (Marketplace) → free plan, region close to you (e.g. Frankfurt), connect it to the project. Vercel adds `DATABASE_URL` automatically.
+4. **Environment variables** (Project → Settings → Environment Variables, *Production*):
+
+   | Name | Value |
+   |---|---|
+   | `ANTHROPIC_API_KEY` | your Claude key |
+   | `OPENALEX_API_KEY` | your OpenAlex key |
+   | `UNPAYWALL_EMAIL` | the email you use for Unpaywall |
+   | `SEMANTIC_SCHOLAR_API_KEY` | optional |
+   | `LIBRARY_PROXY_PREFIX` | optional, same as in `.env.local` |
+   | `APP_PASSWORD` | a password you choose |
+   | `SESSION_SECRET` | 32+ random characters (e.g. a password manager's generator) |
+   | `CRON_SECRET` | 16+ random characters |
+   | `CRON_START_DIGEST` | leave unset (`1` = the Cron also starts the weekly digest, which spends credit) |
+
+   `SHERLOCK_HOSTED` is not needed: Vercel sets `VERCEL`, which turns on online mode.
+5. **Deploy** (Deployments → *Redeploy*). Open the URL: Sherlock asks for the password.
+6. **Copy your data** (profiles, journals, papers, ideas) from the computer, once, into the still-empty Neon database:
+   - Vercel → Storage → your Neon database → copy the connection string (`postgresql://…`).
+   - Stop the local app; add `TARGET_DATABASE_URL=<that string>` to `web/.env.local`.
+   - From `web/`: `npx tsx --env-file=.env.local scripts/copy-to-postgres.ts` (it refuses a database that has data).
+   - Delete the `TARGET_DATABASE_URL` line again.
+   If you deployed and opened the site before copying, the database already has rows: in Neon, reset the branch (or create a new database) and copy again.
+
+**What is different online**
+- PDFs arrive only through *Add PDFs*; *Scan folder*, building profiles from your seed folders and the JCR import run on your computer (then copy again into a fresh database, or keep editing the profile online).
+- Runs work in slices of about two minutes (`RUN_LIMITS.hostedSliceMs`) so each fits Vercel's 300-second limit. They move on while a Sherlock page is open; if you close it, the daily Cron (06:00 UTC, `vercel.json`) continues the run. A step that dies twice in a row pauses with a message instead of being paid for again.
+- Open-access PDFs are read and their text kept, but the file itself is not stored online; *Open PDF* opens the open-access link.
+
 ## Data locations
 
 | What | Where | In git? |

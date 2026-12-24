@@ -80,8 +80,19 @@ src/app/guide/page.tsx ← src/lib/guide/content.ts (tasks, steps, costs from es
 
 ## Deviations
 
+- Uploads are stored as source "folder" with path `upload:<name>` (no migration); the PDF route falls back to the open-access link for uploads and for files missing online.
+- Cron route is `/api/cron/daily` (Hobby allows one run per day); the digest is still only started when `CRON_START_DIGEST=1`.
+- Added a takeover limit (`RUN_LIMITS.maxTakeovers`) so a step killed by the time limit pauses instead of being re-paid forever.
+- Online, the JCR import, profile build from seed folders and folder scan are disabled with an explanation (`HOSTED_ONLY_LOCAL`).
+
 ## Review
+
+Score 9/10 (Correctness 2, Code quality 2, Edge cases 2, Integration 2, Documentation 1.5→ rounded). Notes: a single Claude call longer than ~180 s cannot fit Vercel Hobby's 300 s even with slices (guarded by the takeover limit, documented); between-slice runs only advance while a page is open or at the daily Cron. APPROVED.
 
 ## QA
 
+PASS. Unit 307 tests (49 files); e2e 11 (incl. Add PDFs in a real browser and the guide); `next build` OK; new-code coverage 98% lines. Online smoke test: `next start` with SHERLOCK_HOSTED=1, APP_PASSWORD, Postgres over the wire (pglite-server): pages → 307 /unlock, API → 401, Cron 401 without secret and 200 with it (migrations ran on Postgres), browser unlock/wrong password/Lock Sherlock work, folder scan hidden.
+
 ## Retro
+
+**Built:** an in-app guide with live costs, a password lock, browser-side PDF upload, Postgres/Neon support with a copy script, and time-sliced runs with a daily Cron, so Sherlock can run on Vercel. **Went well:** testing the Neon path over the Postgres wire protocol without an account; the step machine already made runs resumable. **Rework:** fake timers vs Web Crypto in a test; JCR button still visible online (found by the smoke test). **Decision:** text-only upload (no PDF storage online, no Blob account). **Pipeline improvement:** add a "simulated production" smoke step (prod build + online env) to QA for deploy-related phases.
