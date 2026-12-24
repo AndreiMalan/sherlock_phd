@@ -95,6 +95,10 @@ export const runs = pgTable(
     fromYear: integer("from_year").notNull(),
     toYear: integer("to_year").notNull(),
     topN: integer("top_n").notNull(),
+    /** run (started by the user) | digest (weekly "What's new": only new papers, no ideas) */
+    kind: text("kind").notNull().default("run"),
+    /** Digest only: papers published before this are set aside (the previous digest's start). */
+    since: timestamp("since", { withTimezone: true }),
     /** queued | running | paused | stopped | done */
     status: text("status").notNull(),
     /** search | select | screen | rank | done */
@@ -267,6 +271,30 @@ export const ideas = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("ideas_run_idx").on(t.runId, t.theme), index("ideas_score_idx").on(t.status, t.score)],
+);
+
+/** AI Radar items (spec §4, §6.4): one per article URL, analysed once. */
+export const radarItems = pgTable(
+  "radar_items",
+  {
+    id: serial("id").primaryKey(),
+    url: text("url").notNull().unique(),
+    /** RADAR_FEEDS id, or "run" for a preprint the latest run set aside. */
+    source: text("source").notNull(),
+    /** spec | lab | preprint */
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    /** From the feed; null when the source gives none (then first_seen_at stands in). */
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    snippet: text("snippet").notNull().default(""),
+    /** RadarAnalysis once analysed; null while waiting or when the prefilter skipped it. */
+    analysis: jsonb("analysis"),
+    /** 0–100 once analysed. */
+    score: real("score"),
+    analysedAt: timestamp("analysed_at", { withTimezone: true }),
+  },
+  (t) => [index("radar_score_idx").on(t.score), index("radar_seen_idx").on(t.firstSeenAt)],
 );
 
 /** Insert type for journals. */

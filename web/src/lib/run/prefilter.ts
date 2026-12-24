@@ -34,7 +34,7 @@ export type PrefilterResult = {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A matcher for a term as a whole word or phrase, case-insensitive. */
-function termMatcher(term: string): RegExp {
+export function termMatcher(term: string): RegExp {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escape(term.trim().toLowerCase())}($|[^\\p{L}\\p{N}])`, "u");
 }
 
