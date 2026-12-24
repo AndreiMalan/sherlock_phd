@@ -39,13 +39,28 @@ function EstimateLine({ estimate }: { estimate: RunEstimate | null }) {
   );
 }
 
-/** Live progress of one run, polled until it finishes, stops or pauses. Key it by run id: `initial` is read once. */
-export function RunProgress({ initial, pollMs }: { initial: RunSnapshot; pollMs: number }) {
-  const [run, setRun] = useState(initial);
+/** True while a run has a worker on it (or is waiting for its next slice). */
+export function isLive(run: Pick<RunSnapshot, "status" | "stale">): boolean {
+  return (run.status === "running" || run.status === "queued") && !run.stale;
+}
+
+/**
+ * Live progress of one run, polled until it finishes, stops or pauses. Key it by run id: `initial`
+ * is read once. `onChange` hears every new state, so the form can enable Run again after a stop.
+ */
+export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapshot; pollMs: number; onChange?: (run: RunSnapshot) => void }) {
+  const [run, setRunState] = useState(initial);
+  /** Keep the state and tell the parent. */
+  const setRun = (next: RunSnapshot | ((x: RunSnapshot) => RunSnapshot)) =>
+    setRunState((x) => {
+      const v = typeof next === "function" ? next(x) : next;
+      queueMicrotask(() => onChange?.(v));
+      return v;
+    });
   const [note, setNote] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const live = (run.status === "running" || run.status === "queued") && !run.stale;
+  const live = isLive(run);
 
   useEffect(() => {
     if (!live) return;
@@ -57,6 +72,8 @@ export function RunProgress({ initial, pollMs }: { initial: RunSnapshot; pollMs:
       if (next.status === "done") router.refresh();
     }, pollMs);
     return () => clearInterval(timer);
+    // setRun only wraps the state setter and onChange; re-creating the timer for it is not needed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, run.id, pollMs, router]);
 
   const act = (fn: (id: string) => Promise<{ message: string }>, status?: RunSnapshot["status"]) =>
@@ -144,7 +161,6 @@ export function RunPanel({
   const firstOk = choices.find((c) => !c.unavailable)?.value ?? choices[0]?.value;
   const [theme, setTheme] = useState(firstOk);
   const choice = choices.find((c) => c.value === theme);
-  const running = active && (active.status === "running" || active.status === "queued") && !active.stale;
   const startedId = state?.runId;
   // A placeholder until the first poll; memoized so the progress view isn't reset on every render.
   const started = useMemo<RunSnapshot | null>(
@@ -152,6 +168,10 @@ export function RunPanel({
     [startedId, defaultN],
   );
   const shown = active && (!started || active.id === started.id) ? active : started;
+  // The shown run's latest state as polled (a stopped or paused run no longer blocks a new one).
+  const [latest, setLatest] = useState<RunSnapshot | null>(null);
+  const current = latest && latest.id === shown?.id ? latest : shown;
+  const running = current !== null && isLive(current);
 
   return (
     <div className="space-y-6">
@@ -205,7 +225,7 @@ export function RunPanel({
         {running && <p className="mt-2 text-sm text-mute">A run is in progress below.</p>}
         {state && !state.ok && <p className="mt-3 text-sm text-bad" role="status">{state.message}</p>}
       </form>
-      {shown && <RunProgress key={shown.id} initial={shown} pollMs={pollMs} />}
+      {shown && <RunProgress key={shown.id} initial={shown} pollMs={pollMs} onChange={setLatest} />}
     </div>
   );
 }
