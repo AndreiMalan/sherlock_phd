@@ -50,6 +50,8 @@ describe("closingSection", () => {
   it("falls back to an unnumbered Conclusions heading, and returns empty when none", () => {
     expect(closingSection("filler ".repeat(20) + "Conclusions Final words. References X")).toBe("Conclusions Final words.");
     expect(closingSection("no closing here at all")).toBe("");
+    // Short text: the heading sits early, but it is still the closing section.
+    expect(closingSection("6 Conclusions Our gaps. References " + "A. ".repeat(40))).toBe("6 Conclusions Our gaps.");
   });
 });
 

@@ -37,16 +37,22 @@ function lastIndex(re: RegExp, text: string, from = 0): number {
 
 /**
  * The paper's closing section: from the first numbered Discussion/Conclusion/Limitations
- * heading in the second half of the body up to the references. Empty if none is found.
+ * heading in the second half of the body (else the last such heading, else the last
+ * "Conclusions") up to the references. Empty if none is found.
  * "Body" excludes the reference list, which can be a third of a paper and would
  * otherwise push the halfway point past the discussion.
  */
 export function closingSection(text: string): string {
-  const refs = lastIndex(REFERENCES, text, Math.floor(text.length / 3));
+  // The reference list's heading is the last "References" in the text, wherever it falls.
+  const refs = lastIndex(REFERENCES, text);
   const end = refs >= 0 ? refs : text.length;
   const half = Math.floor(end / 2);
-  const numbered = [...text.matchAll(CLOSING_HEADING)].find((m) => m.index >= half && m.index < end);
-  const start = numbered ? numbered.index : lastIndex(CLOSING_WORD, text.slice(0, end), half);
+  const numbered = [...text.matchAll(CLOSING_HEADING)].filter((m) => m.index < end);
+  // Prefer the first closing heading in the second half (skips "conclusions of others" in the
+  // introduction); short texts may have it earlier, so fall back to the last one anywhere.
+  const inSecondHalf = numbered.find((m) => m.index >= half);
+  let start = inSecondHalf?.index ?? numbered.at(-1)?.index ?? -1;
+  if (start < 0) start = lastIndex(CLOSING_WORD, text.slice(0, end));
   return start >= 0 ? text.slice(start, end).trim() : "";
 }
 
