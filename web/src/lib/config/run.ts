@@ -18,6 +18,8 @@ export const SOURCE_DEFAULTS = {
   openAlexBaseUrl: "https://api.openalex.org",
   /** Minimum gap between Semantic Scholar calls (keyed limit: 1 request/second). */
   semanticScholarMinIntervalMs: 1_100,
+  /** OpenAlex charges searches against the key's daily budget ($1/day free); shown in the estimate. */
+  openAlexUsdPerCall: 0.001,
   /** Semantic Scholar Graph API base URL. */
   semanticScholarBaseUrl: "https://api.semanticscholar.org/graph/v1",
 } as const;
@@ -45,7 +47,15 @@ export const PREFILTER_DEFAULTS = {
 } as const;
 
 /** Run-wide limits (re-exported from the spec defaults in models.ts). */
-export const RUN_LIMITS = { maxCandidates: RUN_DEFAULTS.maxCandidates } as const;
+export const RUN_LIMITS = {
+  maxCandidates: RUN_DEFAULTS.maxCandidates,
+  /** A "running" run whose worker has been silent this long is treated as dead and can be resumed. */
+  heartbeatStaleMs: 120_000,
+  /** Default year range: this many years back, including the current one. */
+  defaultYears: 5,
+  /** Papers written to the database per statement. */
+  insertChunk: 200,
+} as const;
 
 /** Screener agent settings (spec §5.2: Haiku, relevance 0–45 and a one-line reason per abstract). */
 export const SCREENER = {

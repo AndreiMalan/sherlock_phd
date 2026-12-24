@@ -1,0 +1,76 @@
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import type { ThemeId } from "@/lib/config/themes";
+import type { Db } from "@/lib/db/client";
+import { papers, runPapers, runs } from "@/lib/db/schema";
+import type { JournalQuality } from "@/lib/jcr/lookup";
+import type { RunStats, RunStatus, RunStep } from "./orchestrator";
+import type { ScoreBreakdown } from "./scoring";
+import type { FoundPaper } from "./types";
+
+/** A run as the UI shows it. */
+export type RunView = {
+  id: string;
+  themes: ThemeId[];
+  focus: string | null;
+  fromYear: number;
+  toYear: number;
+  topN: number;
+  status: RunStatus;
+  step: RunStep;
+  progress: { done: number; total: number };
+  message: string | null;
+  stats: RunStats;
+  estimateUsd: number;
+  createdAt: Date;
+  finishedAt: Date | null;
+};
+
+/** A ranked (or set-aside) paper in a run. */
+export type RankedPaper = {
+  paperId: number;
+  paper: Omit<FoundPaper, "themes" | "queryHits">;
+  theme: ThemeId;
+  rank: number | null;
+  total: number | null;
+  score: ScoreBreakdown | null;
+  relevance: number | null;
+  reason: string | null;
+  journal: JournalQuality | null;
+  setAsideReason: string | null;
+};
+
+/** Map a runs row to the view type. */
+function toView(r: typeof runs.$inferSelect): RunView {
+  return {
+    id: r.id, themes: r.themes as ThemeId[], focus: r.focus, fromYear: r.fromYear, toYear: r.toYear, topN: r.topN,
+    status: r.status as RunStatus, step: r.step as RunStep, progress: r.progress as RunView["progress"], message: r.message,
+    stats: r.stats as RunStats, estimateUsd: r.estimateUsd, createdAt: r.createdAt, finishedAt: r.finishedAt,
+  };
+}
+
+/** One run, or null. */
+export async function getRun(db: Db, id: string): Promise<RunView | null> {
+  const [row] = await db.select().from(runs).where(eq(runs.id, id));
+  return row ? toView(row) : null;
+}
+
+/** The most recent runs, newest first. */
+export async function recentRuns(db: Db, limit: number): Promise<RunView[]> {
+  return (await db.select().from(runs).orderBy(desc(runs.createdAt)).limit(limit)).map(toView);
+}
+
+/** A run's papers: ranked candidates best first, or (with `setAside`) the papers set aside. */
+export async function runPaperList(db: Db, runId: string, opts: { setAside?: boolean; limit?: number } = {}): Promise<RankedPaper[]> {
+  const rows = await db
+    .select({ rp: runPapers, data: papers.data })
+    .from(runPapers)
+    .innerJoin(papers, eq(papers.id, runPapers.paperId))
+    .where(and(eq(runPapers.runId, runId), opts.setAside ? isNotNull(runPapers.setAsideReason) : isNull(runPapers.setAsideReason)))
+    .orderBy(asc(runPapers.rank), desc(runPapers.keywordScore), asc(runPapers.paperId))
+    .limit(opts.limit ?? 1000);
+  return rows.map(({ rp, data }) => ({
+    paperId: rp.paperId, paper: data as RankedPaper["paper"], theme: rp.theme as ThemeId, rank: rp.rank, total: rp.total,
+    score: rp.score as ScoreBreakdown | null, relevance: rp.relevance, reason: rp.reason, journal: rp.journal as JournalQuality | null,
+    setAsideReason: rp.setAsideReason,
+  }));
+}

@@ -1,0 +1,400 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { BudgetExceededError } from "@/lib/agents/errors";
+import type { AgentRunner } from "@/lib/agents/runner";
+import { RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
+import type { ThemeId } from "@/lib/config/themes";
+import type { Db } from "@/lib/db/client";
+import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
+import { feedbackExamples, paperKey } from "@/lib/feedback/store";
+import type { JournalQuality } from "@/lib/jcr/lookup";
+import { getProfile } from "@/lib/profile/store";
+import type { ThemeProfile } from "@/lib/profile/schema";
+import { estimateScreenUsd, screenPapers, type ScreenExamples } from "@/lib/screener/screener";
+import type { InactiveSource } from "@/lib/sources/registry";
+import type { Candidate, Source } from "@/lib/sources/types";
+import { dedupe, type Hit } from "./dedupe";
+import { enrichWithJournals } from "./enrich";
+import { prefilter } from "./prefilter";
+import { planQueries } from "./queries";
+import { citationsPerYear, percentiles, scorePaper } from "./scoring";
+import type { FoundPaper } from "./types";
+
+/** What the user chose on the Home form. */
+export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; toYear: number; topN: number };
+
+/** Run status as stored. */
+export type RunStatus = "queued" | "running" | "paused" | "stopped" | "done";
+/** Steps in order; `done` means nothing is left. */
+export const RUN_STEPS = ["search", "select", "screen", "rank", "done"] as const;
+/** A run step. */
+export type RunStep = (typeof RUN_STEPS)[number];
+
+/** Counts for the run report. */
+export type RunStats = {
+  inactiveSources?: InactiveSource[];
+  queries?: number;
+  failedQueries?: number;
+  found?: number;
+  setAside?: Record<string, number>;
+  candidates?: number;
+  overLimit?: number;
+  unrated?: number;
+};
+
+/** What a run needs from the outside world (lets tests pass fakes). */
+export type RunDeps = { runner: AgentRunner; sources: Source[]; now?: () => Date };
+
+/** A run cannot start (missing profile, another run in progress, no sources…). */
+export class RunInputError extends Error {
+  /** @param message Shown to the user. */
+  constructor(message: string) {
+    super(message);
+    this.name = "RunInputError";
+  }
+}
+
+/** Pre-run estimate shown next to the Run button (spec §8). */
+export type RunEstimate = {
+  queries: number;
+  /** OpenAlex calls are charged to its own free daily budget, not to Claude. */
+  openAlexUsd: number;
+  /** Upper bound for the Claude calls (Screener on the maximum number of candidates). */
+  claudeUsd: number;
+};
+
+/** Load the profiles for the chosen themes, or explain which one is missing. */
+async function loadProfiles(db: Db, themes: ThemeId[]): Promise<ThemeProfile[]> {
+  const out: ThemeProfile[] = [];
+  for (const theme of themes) {
+    const stored = await getProfile(db, theme);
+    if (!stored) throw new RunInputError(`There is no research profile for "${theme}" yet. Build it in Settings → Research profile.`);
+    out.push(stored.profile);
+  }
+  return out;
+}
+
+/** Feedback examples for each theme, as the Screener shows them. */
+async function examplesFor(db: Db, themes: ThemeId[]): Promise<Map<ThemeId, ScreenExamples>> {
+  const map = new Map<ThemeId, ScreenExamples>();
+  for (const t of themes) map.set(t, await feedbackExamples(db, t, SCREENER.examplesPerSide));
+  return map;
+}
+
+/** Check the input; returns a cleaned copy. */
+function validateInput(input: RunInput, currentYear: number): RunInput {
+  const themes = [...new Set(input.themes)];
+  if (!themes.length) throw new RunInputError("Choose at least one theme.");
+  if (!Number.isInteger(input.fromYear) || !Number.isInteger(input.toYear) || input.fromYear > input.toYear || input.toYear > currentYear + 1) {
+    throw new RunInputError("Choose a valid year range.");
+  }
+  if (!Number.isInteger(input.topN) || input.topN < 1) throw new RunInputError("Choose how many papers to recommend.");
+  return { ...input, themes, focus: input.focus?.trim() || undefined };
+}
+
+/**
+ * Cost estimate for a run: OpenAlex calls (one page per query and source) and an upper bound
+ * for Claude (the Screener on `maxCandidates` papers per theme; later phases add the Reader).
+ */
+export async function estimateRun(db: Db, input: RunInput, sourceCount: number): Promise<RunEstimate> {
+  const profiles = await loadProfiles(db, input.themes);
+  const examples = await examplesFor(db, input.themes);
+  const queries = profiles.reduce((n, p) => n + planQueries(p, input.focus).length, 0);
+  const claudeUsd = profiles.reduce((sum, p) => sum + estimateScreenUsd(p, examples.get(p.theme)!, RUN_LIMITS.maxCandidates), 0);
+  const pages = Math.ceil(SOURCE_DEFAULTS.resultsPerQuery / SOURCE_DEFAULTS.openAlexPerPage);
+  return { queries, openAlexUsd: queries * Math.min(sourceCount, 1) * pages * SOURCE_DEFAULTS.openAlexUsdPerCall, claudeUsd };
+}
+
+/** True when a run is in progress (a live worker, not a dead one). */
+async function runInProgress(db: Db, now: Date): Promise<boolean> {
+  const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
+  const [row] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.status, "running"), sql`${runs.heartbeatAt} >= ${stale}`))
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Create a run: snapshot the profiles, plan the queries (one row per query and source) and
+ * store the estimate. Nothing is searched yet; call `advanceRun` (in the background) next.
+ */
+export async function createRun(
+  db: Db,
+  input: RunInput,
+  deps: { sources: Source[]; inactive: InactiveSource[]; now?: () => Date },
+): Promise<string> {
+  const now = deps.now?.() ?? new Date();
+  const clean = validateInput(input, now.getFullYear());
+  if (!deps.sources.length) throw new RunInputError("No search source is configured. Add OPENALEX_API_KEY to web/.env.local.");
+  if (await runInProgress(db, now)) throw new RunInputError("A run is already in progress. Wait for it to finish or stop it.");
+  const profiles = await loadProfiles(db, clean.themes);
+  const estimate = await estimateRun(db, clean, deps.sources.length);
+  const id = randomUUID();
+  const planned = profiles.flatMap((p) => planQueries(p, clean.focus));
+  await db.transaction(async (tx) => {
+    await tx.insert(runs).values({
+      id, themes: clean.themes, focus: clean.focus ?? null, fromYear: clean.fromYear, toYear: clean.toYear, topN: clean.topN,
+      status: "queued", step: "search", profiles, estimateUsd: estimate.claudeUsd, createdAt: now,
+      progress: { done: 0, total: planned.length * deps.sources.length },
+      stats: { inactiveSources: deps.inactive, queries: planned.length } satisfies RunStats,
+    });
+    const rows = planned.flatMap((q) => deps.sources.map((s) => ({ runId: id, theme: q.theme, source: s.id, query: q.query })));
+    if (rows.length) await tx.insert(runQueries).values(rows);
+  });
+  return id;
+}
+
+/** Ask a running run to stop at its next checkpoint (between queries or Screener batches). */
+export async function requestStop(db: Db, runId: string): Promise<void> {
+  await db.update(runs).set({ stopRequested: true }).where(eq(runs.id, runId));
+}
+
+/**
+ * Take the run for this worker: it must be queued, paused, stopped, or running with a dead
+ * worker. Clears a pending stop request. Returns false if another worker has it or it is done.
+ */
+async function claimRun(db: Db, runId: string, now: Date): Promise<boolean> {
+  const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
+  const claimed = await db
+    .update(runs)
+    .set({ status: "running", heartbeatAt: now, stopRequested: false, message: null })
+    .where(
+      and(
+        eq(runs.id, runId),
+        or(
+          inArray(runs.status, ["queued", "paused", "stopped"]),
+          and(eq(runs.status, "running"), or(isNull(runs.heartbeatAt), lt(runs.heartbeatAt, stale))),
+        ),
+      ),
+    )
+    .returning({ id: runs.id });
+  return claimed.length === 1;
+}
+
+/** Thrown inside a step when the user pressed Stop. */
+class StopRequested extends Error {}
+
+/**
+ * Run the remaining steps of a run until it finishes, the user stops it, or it pauses
+ * (budget reached, errors). Safe to call again to resume: finished work is never repeated.
+ * Returns the status it ended in.
+ */
+export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<RunStatus> {
+  const now = () => deps.now?.() ?? new Date();
+  if (!(await claimRun(db, runId, now()))) {
+    const [row] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId));
+    return (row?.status as RunStatus) ?? "done";
+  }
+
+  /** Record progress (also the heartbeat) and honour Stop. */
+  const checkpoint = async (progress?: { done: number; total: number }) => {
+    const [row] = await db
+      .update(runs)
+      .set({ heartbeatAt: now(), ...(progress ? { progress } : {}) })
+      .where(eq(runs.id, runId))
+      .returning({ stop: runs.stopRequested });
+    if (row?.stop) throw new StopRequested();
+  };
+
+  try {
+    for (;;) {
+      const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+      const step = run.step as RunStep;
+      if (step === "done") break;
+      const next = RUN_STEPS[RUN_STEPS.indexOf(step) + 1];
+      if (step === "search") await stepSearch(db, run, deps, checkpoint);
+      else if (step === "select") await stepSelect(db, run);
+      else if (step === "screen") await stepScreen(db, run, deps, checkpoint);
+      else if (step === "rank") await stepRank(db, run, now().getFullYear());
+      await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
+    }
+    await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));
+    return "done";
+  } catch (e) {
+    if (e instanceof StopRequested) {
+      await db.update(runs).set({ status: "stopped", stopRequested: false, message: "Stopped. Resume to continue where it left off." }).where(eq(runs.id, runId));
+      return "stopped";
+    }
+    const message =
+      e instanceof BudgetExceededError || e instanceof RunInputError
+        ? e.message
+        : `Paused after an error: ${e instanceof Error ? e.message : String(e)}. Resume to try again.`;
+    await db.update(runs).set({ status: "paused", message }).where(eq(runs.id, runId));
+    return "paused";
+  }
+}
+
+type RunRow = typeof runs.$inferSelect;
+type Checkpoint = (progress?: { done: number; total: number }) => Promise<void>;
+
+/** Step 1: every pending (or earlier failed) query × source. Finished queries are kept. */
+async function stepSearch(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkpoint): Promise<void> {
+  const all = await db.select({ id: runQueries.id, status: runQueries.status }).from(runQueries).where(eq(runQueries.runId, run.id));
+  const todo = await db
+    .select()
+    .from(runQueries)
+    .where(and(eq(runQueries.runId, run.id), inArray(runQueries.status, ["pending", "failed"])))
+    .orderBy(asc(runQueries.id));
+  const byId = new Map(deps.sources.map((s) => [s.id, s]));
+  let done = all.length - todo.length;
+  const filters = { fromYear: run.fromYear, toYear: run.toYear, maxResults: SOURCE_DEFAULTS.resultsPerQuery };
+  for (const q of todo) {
+    await checkpoint({ done, total: all.length });
+    const source = byId.get(q.source as Source["id"]);
+    if (!source) {
+      await db.update(runQueries).set({ status: "failed", error: "source not configured" }).where(eq(runQueries.id, q.id));
+    } else {
+      try {
+        const hits = await source.search(q.query, filters);
+        await db.update(runQueries).set({ status: "done", hits, error: null }).where(eq(runQueries.id, q.id));
+      } catch (e) {
+        await db.update(runQueries).set({ status: "failed", error: e instanceof Error ? e.message : String(e) }).where(eq(runQueries.id, q.id));
+      }
+    }
+    done++;
+  }
+  const rows = await db.select({ status: runQueries.status, error: runQueries.error }).from(runQueries).where(eq(runQueries.runId, run.id));
+  const failed = rows.filter((r) => r.status === "failed");
+  if (rows.length && failed.length === rows.length) {
+    throw new RunInputError(`Every search failed (${failed[0].error}). Check the keys in web/.env.local, then resume.`);
+  }
+  await mergeStats(db, run.id, { failedQueries: failed.length });
+}
+
+/** Merge counts into the run's stats. */
+async function mergeStats(db: Db, runId: string, patch: RunStats): Promise<void> {
+  const [row] = await db.select({ stats: runs.stats }).from(runs).where(eq(runs.id, runId));
+  await db.update(runs).set({ stats: { ...(row.stats as RunStats), ...patch } }).where(eq(runs.id, runId));
+}
+
+/** Papers the user already has: the profiles' seed papers (later: the Library, too). */
+function knownPapers(profiles: ThemeProfile[]): { doi: string | null; title: string | null }[] {
+  return profiles.flatMap((p) => p.seedPapers.map((s) => ({ doi: s.doi, title: s.title })));
+}
+
+/** The stored part of a found paper (run-specific fields are kept on run_papers). */
+function paperData(p: FoundPaper): Omit<FoundPaper, "themes" | "queryHits"> {
+  const data: Partial<FoundPaper> = { ...p };
+  delete data.themes;
+  delete data.queryHits;
+  return data as Omit<FoundPaper, "themes" | "queryHits">;
+}
+
+/**
+ * Step 2 (no paid calls): merge duplicates, set aside what should not be ranked, keep the best
+ * `maxCandidates` by keyword score, attach journal quality, and store everything. Re-running it
+ * replaces the previous result.
+ */
+async function stepSelect(db: Db, run: RunRow): Promise<void> {
+  const profiles = run.profiles as ThemeProfile[];
+  const themes = run.themes as ThemeId[];
+  const rows = await db.select().from(runQueries).where(and(eq(runQueries.runId, run.id), eq(runQueries.status, "done")));
+  const hits: Hit[] = rows.flatMap((r) => ((r.hits ?? []) as Candidate[]).map((candidate) => ({ candidate, theme: r.theme as ThemeId, query: r.query })));
+  const found = dedupe(hits);
+  const { toScreen, setAside, overLimit } = prefilter(found, profiles, knownPapers(profiles), RUN_LIMITS.maxCandidates);
+  const enriched = await enrichWithJournals(db, toScreen);
+
+  const entries = [
+    ...enriched.map((p) => ({ paper: p as FoundPaper, keywordScore: p.keywordScore, journal: p.journal as JournalQuality | null, reason: null as string | null })),
+    ...setAside.map((s) => ({ paper: s.paper, keywordScore: 0, journal: null, reason: s.reason as string })),
+  ];
+  await db.transaction(async (tx) => {
+    await tx.delete(runPapers).where(eq(runPapers.runId, run.id));
+    for (let i = 0; i < entries.length; i += RUN_LIMITS.insertChunk) {
+      const chunk = entries.slice(i, i + RUN_LIMITS.insertChunk);
+      const now = new Date();
+      const ids = await tx
+        .insert(papers)
+        .values(chunk.map((e) => ({ key: paperKey(e.paper), doi: e.paper.doi, title: e.paper.title, data: paperData(e.paper), updatedAt: now })))
+        .onConflictDoUpdate({ target: papers.key, set: { doi: sql`excluded.doi`, title: sql`excluded.title`, data: sql`excluded.data`, updatedAt: now } })
+        .returning({ id: papers.id, key: papers.key });
+      const idByKey = new Map(ids.map((r) => [r.key, r.id]));
+      // Two found papers can share a key (same DOI after merging failed on title); keep the first.
+      const seen = new Set<number>();
+      const values = chunk.flatMap((e) => {
+        const paperId = idByKey.get(paperKey(e.paper))!;
+        if (seen.has(paperId)) return [];
+        seen.add(paperId);
+        return [{
+          runId: run.id, paperId, theme: e.paper.themes.find((t) => themes.includes(t)) ?? themes[0],
+          setAsideReason: e.reason, keywordScore: e.keywordScore, queryHits: e.paper.queryHits, journal: e.journal,
+        }];
+      });
+      await tx.insert(runPapers).values(values).onConflictDoNothing();
+    }
+  });
+  const reasons: Record<string, number> = {};
+  for (const s of setAside) reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
+  await mergeStats(db, run.id, { found: found.length, setAside: reasons, candidates: enriched.length, overLimit });
+}
+
+/**
+ * Step 3: rate candidates with the Screener, one batch at a time, saving after each batch so a
+ * paused or stopped run resumes with the papers not yet rated.
+ */
+async function stepScreen(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkpoint): Promise<void> {
+  const profiles = new Map((run.profiles as ThemeProfile[]).map((p) => [p.theme, p]));
+  const examples = await examplesFor(db, run.themes as ThemeId[]);
+  const candidates = and(eq(runPapers.runId, run.id), isNull(runPapers.setAsideReason));
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(runPapers).where(candidates);
+  for (;;) {
+    const [{ done }] = await db.select({ done: sql<number>`count(*)::int` }).from(runPapers).where(and(candidates, eq(runPapers.screened, true)));
+    await checkpoint({ done, total });
+    // Next batch: unrated papers of one theme, best keyword score first.
+    const [first] = await db.select({ theme: runPapers.theme }).from(runPapers).where(and(candidates, eq(runPapers.screened, false))).orderBy(desc(runPapers.keywordScore), asc(runPapers.paperId)).limit(1);
+    if (!first) break;
+    const batch = await db
+      .select({ paperId: runPapers.paperId, data: papers.data })
+      .from(runPapers)
+      .innerJoin(papers, eq(papers.id, runPapers.paperId))
+      .where(and(candidates, eq(runPapers.screened, false), eq(runPapers.theme, first.theme)))
+      .orderBy(desc(runPapers.keywordScore), asc(runPapers.paperId))
+      .limit(SCREENER.batchSize);
+    const theme = first.theme as ThemeId;
+    const inputs = batch.map((b) => b.data as FoundPaper);
+    const results = await screenPapers(deps.runner, profiles.get(theme)!, examples.get(theme)!, inputs, { runId: run.id });
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < batch.length; i++) {
+        await tx
+          .update(runPapers)
+          .set({ screened: true, relevance: results[i].relevance, reason: results[i].reason })
+          .where(and(eq(runPapers.runId, run.id), eq(runPapers.paperId, batch[i].paperId)));
+      }
+    });
+  }
+}
+
+/**
+ * Step 4 (no paid calls): score every candidate (spec §6.1) and rank them. Citation
+ * percentiles are computed among this run's candidates. Unrated papers count as relevance 0.
+ */
+async function stepRank(db: Db, run: RunRow, currentYear: number): Promise<void> {
+  const rows = await db
+    .select({ paperId: runPapers.paperId, relevance: runPapers.relevance, journal: runPapers.journal, data: papers.data })
+    .from(runPapers)
+    .innerJoin(papers, eq(papers.id, runPapers.paperId))
+    .where(and(eq(runPapers.runId, run.id), isNull(runPapers.setAsideReason)));
+  const perYear = rows.map((r) => {
+    const d = r.data as FoundPaper;
+    return citationsPerYear(d.citedBy, d.year, currentYear);
+  });
+  const pct = percentiles(perYear);
+  const scored = rows.map((r, i) => ({
+    paperId: r.paperId,
+    relevance: r.relevance ?? 0,
+    score: scorePaper({
+      relevance: r.relevance ?? 0, journal: r.journal as JournalQuality | null, citationPercentile: pct[i],
+      year: (r.data as FoundPaper).year, fromYear: run.fromYear, toYear: run.toYear,
+    }),
+  }));
+  scored.sort((a, b) => b.score.total - a.score.total || b.relevance - a.relevance || a.paperId - b.paperId);
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < scored.length; i++) {
+      const s = scored[i];
+      await tx.update(runPapers).set({ score: s.score, total: s.score.total, rank: i + 1 }).where(and(eq(runPapers.runId, run.id), eq(runPapers.paperId, s.paperId)));
+    }
+  });
+  await mergeStats(db, run.id, { unrated: rows.filter((r) => r.relevance === null).length });
+}
