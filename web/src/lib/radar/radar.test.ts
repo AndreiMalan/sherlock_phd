@@ -40,6 +40,8 @@ describe("feeds", () => {
     const q = new URL(feedUrl(arxiv, [orchestration])).searchParams.get("search_query");
     expect(q).toBe('(cat:cs.MA OR cat:cs.AI OR cat:cs.SE) AND (all:"multi-agent systems" OR all:"orchestrator worker" OR all:"critic agent")');
     expect(new URL(feedUrl(arxiv, [])).searchParams.get("search_query")).toBe("cat:cs.MA OR cat:cs.AI OR cat:cs.SE");
+    const urban: ThemeProfile = { ...orchestration, theme: "urbanism", keywordGroups: [{ concept: "SV", importance: "core", terms: ["street view", "SVI", "Mapillary"] }] };
+    expect(arxivTerms([urban, orchestration], 4)).toEqual(["street view", "multi-agent systems", "SVI", "orchestrator worker"]);
   });
 
   it("reads every feed, naming the ones that fail or parse to nothing", async () => {

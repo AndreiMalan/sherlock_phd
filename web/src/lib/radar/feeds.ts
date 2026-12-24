@@ -10,13 +10,21 @@ export type FeedItem = RawItem & { source: string; kind: RadarKind };
 /** Result of reading all feeds: items, plus feeds that failed or returned nothing (shown to the user). */
 export type FeedsResult = { items: FeedItem[]; failed: string[]; empty: string[] };
 
-/** Profile terms for the arXiv query: the core concepts' terms first, then related ones, unique. */
+/**
+ * Profile terms for the arXiv query: core concepts' terms first, then related ones, taken in turn
+ * from each profile (so one theme's long list does not crowd out the other), unique.
+ */
 export function arxivTerms(profiles: ThemeProfile[], max: number = RADAR.arxivTerms): string[] {
-  const groups = profiles.flatMap((p) => p.keywordGroups);
-  const ordered = [...groups.filter((g) => g.importance === "core"), ...groups.filter((g) => g.importance !== "core")];
+  const perProfile = profiles.map((p) => {
+    const core = p.keywordGroups.filter((g) => g.importance === "core");
+    const related = p.keywordGroups.filter((g) => g.importance !== "core");
+    return [...core, ...related].flatMap((g) => g.terms);
+  });
+  const longest = Math.max(0, ...perProfile.map((t) => t.length));
+  const ordered = Array.from({ length: longest }, (_, i) => perProfile.flatMap((t) => (i < t.length ? [t[i]] : []))).flat();
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const t of ordered.flatMap((g) => g.terms)) {
+  for (const t of ordered) {
     const term = t.replace(/["()]/g, " ").replace(/\s+/g, " ").trim();
     const key = term.toLowerCase();
     if (term && !seen.has(key)) {
