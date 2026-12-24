@@ -56,6 +56,13 @@ Agent mode (`SHERLOCK_AGENT_MODE` in `.env.local`):
 
 From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts` shows the papers and the estimate; add `--yes` to build.
 
+## Search runs (Home → Papers → Library)
+- **Home:** pick a theme (or Both), years, top N and an optional focus; the Claude estimate is shown before you press Run. Progress updates live; **Stop** pauses at the next checkpoint and **Resume** continues without repeating finished searches or rated batches. A run also pauses itself if it would pass the per-run cap or monthly budget.
+- **What a run does:** plans 20–40 queries per theme from the profile, searches OpenAlex (and Semantic Scholar with a key), merges duplicates, sets aside retracted papers, suspected hijacked journals, preprints and papers you already have, keeps the 500 best by rank fusion, rates them with the Screener (Haiku, relevance 0–45 with a reason), and scores them: relevance 45 + journal 25 (JCR quartile, rank, FSEGA field) + citations per year 15 + recency 15.
+- **Papers:** the top N with score breakdown, journal quality and the Screener's reason; filter by quartile or open access; 👍/👎 teaches the next run's Screener; ☆ Save keeps a paper in your **Library** (with a note). Saved papers are not shown as new again.
+- CLI: `npx tsx --env-file=.env.local scripts/estimate-run.ts both` (cost only), `scripts/run.ts both` (a real run), `scripts/validate-search.ts --cache=name` (search recall against your seed papers, no Claude cost).
+- Typical cost: a Both run was $0.04 of Claude and ~$0.05 of OpenAlex's free daily $1.
+
 ## Data locations
 
 | What | Where | In git? |

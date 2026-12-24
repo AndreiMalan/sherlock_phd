@@ -17,6 +17,15 @@ export const MODEL_PRICING: Record<
   },
 };
 
+/**
+ * Per-model API features. Server-side refusal fallback exists for Opus 5.5; Haiku 5.5 has none,
+ * and sending `fallbacks` to it is at best ignored (a list returns 400), so it is left out.
+ */
+export const MODEL_FEATURES: Record<ModelId, { serverFallback: boolean }> = {
+  "claude-opus-5-5": { serverFallback: true },
+  "claude-haiku-5-5": { serverFallback: false },
+};
+
 /** Default model per agent role (overridable in Settings in a later phase). */
 export const MODEL_ROLES = {
   profileBuilder: "claude-opus-5-5",
@@ -35,7 +44,8 @@ export const BUDGET_DEFAULTS = { runCapUsd: 5, monthlyBudgetUsd: 30, warnAtFract
 export const RUN_DEFAULTS = {
   papersPerRun: 10,
   papersPerRunOptions: [5, 10, 15, 20],
-  maxCandidates: 300,
+  /** Papers screened per run. Raised from the spec's 300 by the user (2026-12-24) after the recall validation. */
+  maxCandidates: 500,
 } as const;
 
 /** Agent-call defaults. */

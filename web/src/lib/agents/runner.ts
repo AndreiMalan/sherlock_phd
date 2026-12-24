@@ -6,7 +6,7 @@ import type { z } from "zod";
 import { checkBudget, recordUsage } from "@/lib/budget/budget";
 import { costUsd } from "@/lib/budget/cost";
 import type { Env } from "@/lib/config/env";
-import { AGENT_DEFAULTS, MODEL_PRICING, type ModelId } from "@/lib/config/models";
+import { AGENT_DEFAULTS, MODEL_FEATURES, MODEL_PRICING, type ModelId } from "@/lib/config/models";
 import type { Db } from "@/lib/db/client";
 import { AgentError, BudgetExceededError } from "./errors";
 
@@ -16,6 +16,11 @@ export type StructuredCall<T> = {
   agent: string;
   model: ModelId;
   system: string;
+  /**
+   * Cache the system prompt (prompt caching). Use when many calls share a long, stable system
+   * prompt, e.g. the Screener's profile rubric across batches; run those calls sequentially.
+   */
+  cacheSystem?: boolean;
   user: string;
   /** Output schema: the response is validated against it. */
   schema: z.ZodType<T>;
@@ -80,14 +85,18 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
         const check = await checkBudget(db, { runId: call.runId, nextEstimateUsd: call.estimateUsd });
         if (!check.allowed) throw new BudgetExceededError(call.agent, check, call.estimateUsd);
 
+        const fallback = MODEL_FEATURES[call.model].serverFallback
+          ? { betas: [AGENT_DEFAULTS.fallbackBeta], fallbacks: "default" as const }
+          : {};
         const response = await client.beta.messages.create({
           model: call.model,
           max_tokens: call.maxTokens,
-          system: call.system,
+          system: call.cacheSystem
+            ? [{ type: "text", text: call.system, cache_control: { type: "ephemeral" } }]
+            : call.system,
           messages: [{ role: "user", content: call.user }],
           output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
-          betas: [AGENT_DEFAULTS.fallbackBeta],
-          fallbacks: "default",
+          ...fallback,
         });
 
         const u = response.usage;

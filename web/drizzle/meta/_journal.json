@@ -15,6 +15,27 @@
       "when": 1798109962705,
       "tag": "0001_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798119802393,
+      "tag": "0002_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798120036480,
+      "tag": "0003_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798120893906,
+      "tag": "0004_library",
+      "breakpoints": true
     }
   ]
 }

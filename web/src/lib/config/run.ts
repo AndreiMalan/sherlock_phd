@@ -1,0 +1,91 @@
+import { MODEL_ROLES, RUN_DEFAULTS } from "./models";
+
+/** Network and run tunables for Phase 3 (spec §4, §8, §9). */
+export const SOURCE_DEFAULTS = {
+  /** Abort one HTTP request after this long. */
+  timeoutMs: 20_000,
+  /** Extra attempts after a 429/5xx/network error. */
+  retries: 3,
+  /** First backoff; doubles each retry. */
+  backoffMs: 500,
+  /** Never wait longer than this between attempts (also caps Retry-After). */
+  maxBackoffMs: 8_000,
+  /** OpenAlex results per page (max 100; cost is per call, not per result). */
+  openAlexPerPage: 100,
+  /** Results kept per query and source. */
+  resultsPerQuery: 100,
+  /** Text OpenAlex searches: "title_and_abstract", or "default" (title, abstract and indexed full text). */
+  openAlexSearchField: "default" as "title_and_abstract" | "default",
+  /** OpenAlex API base URL. */
+  openAlexBaseUrl: "https://api.openalex.org",
+  /** Minimum gap between Semantic Scholar calls (keyed limit: 1 request/second). */
+  semanticScholarMinIntervalMs: 1_100,
+  /** OpenAlex charges searches against the key's daily budget ($1/day free); shown in the estimate. */
+  openAlexUsdPerCall: 0.001,
+  /** Semantic Scholar Graph API base URL. */
+  semanticScholarBaseUrl: "https://api.semanticscholar.org/graph/v1",
+} as const;
+
+/** Query planning (spec §5 step 1). */
+export const QUERY_DEFAULTS = {
+  /** Target number of queries per theme. */
+  minQueries: 20,
+  maxQueries: 40,
+  /** Terms OR-ed together per concept group in one query (all of a group's terms fit; the length limit trims). */
+  termsPerClause: 30,
+  /** OpenAlex rejects longer search strings. */
+  maxQueryChars: 1_500,
+} as const;
+
+/** Keyword prefilter before screening (spec §5 step 5). */
+export const PREFILTER_DEFAULTS = {
+  /** Points per matched core / related term in title or abstract. */
+  coreWeight: 2,
+  relatedWeight: 1,
+  /** Points per query that found the paper (several queries = more central). */
+  queryHitWeight: 1,
+  /** Journal work types (OpenAlex/S2 names); ranked when the venue is a journal or unknown. */
+  journalTypes: ["article", "review"],
+  /**
+   * Conference work types. Ranked too (user decision, 2026-12-24: much of the AI-orchestration
+   * literature is ICLR/ACL/EMNLP papers); they score 0 journal points unless their series is in the JCR.
+   * Preprints, repository postings and other items are set aside for AI Radar.
+   */
+  conferenceTypes: ["conference-paper", "proceedings-article", "conference"],
+  /**
+   * Reciprocal rank fusion constant: a paper earns 1 / (k + position) for each query that returned
+   * it at that position. Standard value; validated on the user's seed papers (see the Phase 3 plan).
+   */
+  fusionK: 60,
+} as const;
+
+/** Run-wide limits (re-exported from the spec defaults in models.ts). */
+export const RUN_LIMITS = {
+  maxCandidates: RUN_DEFAULTS.maxCandidates,
+  /** A "running" run whose worker has been silent this long is treated as dead and can be resumed. */
+  heartbeatStaleMs: 120_000,
+  /** Default year range: this many years back, including the current one. */
+  defaultYears: 5,
+  /** Papers written to the database per statement. */
+  insertChunk: 200,
+} as const;
+
+/** Screener agent settings (spec §5.2: Haiku, relevance 0–45 and a one-line reason per abstract). */
+export const SCREENER = {
+  agent: "screener",
+  model: MODEL_ROLES.screener,
+  /** Low effort: rating abstracts against a rubric needs little reasoning, and it keeps cost down. */
+  effort: "low",
+  /** Papers per call. */
+  batchSize: 20,
+  /** Output budget per call, including adaptive thinking (20 ratings ≈ 1.5K tokens of JSON). */
+  maxTokens: 8_000,
+  /** Abstract characters sent per paper (long abstracts are cut). */
+  abstractChars: 1_800,
+  /** Liked and disliked examples shown, per side. */
+  examplesPerSide: 6,
+  /** Abstract characters per feedback example. */
+  exampleAbstractChars: 300,
+  /** Words allowed in a reason. */
+  reasonWords: 30,
+} as const;

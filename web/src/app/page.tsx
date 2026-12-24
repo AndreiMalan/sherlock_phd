@@ -1,11 +1,20 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
+import { io } from "next/cache";
 import { getDb } from "@/lib/db/client";
 import { budgetSummary } from "@/lib/budget/budget";
 import { loadEnv } from "@/lib/config/env";
+import { RUN_DEFAULTS } from "@/lib/config/models";
+import { RUN_LIMITS } from "@/lib/config/run";
+import { THEMES, THEME_IDS, type ThemeId } from "@/lib/config/themes";
+import { UI_DEFAULTS } from "@/lib/config/ui";
+import { estimateRun, RunInputError } from "@/lib/run/orchestrator";
+import { recentRuns, toSnapshot } from "@/lib/run/store";
+import { activeSources } from "@/lib/sources/registry";
 import { getKeyStatuses, requiredKeysReady } from "@/lib/settings/key-status";
 import { BudgetMeter } from "@/components/budget-meter";
+import { RunPanel, type ThemeChoice } from "@/components/run-panel";
 
 const CARD = "rounded-[22px] border border-line bg-card";
 
@@ -13,16 +22,15 @@ const CARD = "rounded-[22px] border border-line bg-card";
 async function SetupStatus() {
   await connection();
   const ready = requiredKeysReady(getKeyStatuses(loadEnv()));
-  return ready ? (
-    <>Your required keys are set.</>
-  ) : (
-    <>
+  if (ready) return null;
+  return (
+    <p className="text-sm text-warn">
       First,{" "}
       <Link className="text-accent" href="/settings">
         add your API keys
       </Link>
       .
-    </>
+    </p>
   );
 }
 
@@ -37,20 +45,52 @@ async function BudgetCard() {
   );
 }
 
-/** Home: setup status and budget until runs arrive in phase 3. */
+/** The run form with per-theme estimates, and the latest unfinished run's progress. */
+async function Runs() {
+  await io();
+  const db = await getDb();
+  const sourceCount = activeSources(loadEnv()).sources.length;
+  const now = new Date();
+  const year = now.getFullYear();
+  const options: { value: string; label: string; themes: ThemeId[] }[] = [
+    ...THEMES.map((t) => ({ value: t.id, label: t.label, themes: [t.id] })),
+    { value: "both", label: "Both", themes: [...THEME_IDS] },
+  ];
+  const choices: ThemeChoice[] = [];
+  for (const o of options) {
+    try {
+      const estimate = await estimateRun(db, { themes: o.themes, fromYear: year - RUN_LIMITS.defaultYears + 1, toYear: year, topN: RUN_DEFAULTS.papersPerRun }, sourceCount);
+      choices.push({ value: o.value, label: o.label, estimate });
+    } catch (e) {
+      choices.push({ value: o.value, label: o.label, estimate: null, unavailable: e instanceof RunInputError ? e.message : "Unavailable." });
+    }
+  }
+  const [latest] = await recentRuns(db, 1);
+  const active = latest && latest.status !== "done" ? toSnapshot(latest, now) : null;
+  const years = Array.from({ length: UI_DEFAULTS.selectableYears }, (_, i) => year - UI_DEFAULTS.selectableYears + 1 + i);
+  return (
+    <RunPanel
+      choices={choices}
+      years={years}
+      defaultFrom={year - RUN_LIMITS.defaultYears + 1}
+      nOptions={RUN_DEFAULTS.papersPerRunOptions}
+      defaultN={RUN_DEFAULTS.papersPerRun}
+      active={active}
+      pollMs={UI_DEFAULTS.pollMs}
+    />
+  );
+}
+
+/** Home: start a run and follow its progress; budget at a glance. */
 export default function Home() {
   return (
     <div className="space-y-6">
-      <section className={`${CARD} p-8`}>
-        <p className="text-mute">Welcome</p>
-        <h1 className="text-3xl font-bold tracking-tight">What should Sherlock investigate?</h1>
-        <p className="mt-3 text-mute">
-          Runs arrive in phase 3.{" "}
-          <Suspense fallback={null}>
-            <SetupStatus />
-          </Suspense>
-        </p>
-      </section>
+      <Suspense fallback={null}>
+        <SetupStatus />
+      </Suspense>
+      <Suspense fallback={<div className={`${CARD} h-72 animate-pulse`} aria-hidden />}>
+        <Runs />
+      </Suspense>
       <Suspense fallback={<div className={`${CARD} h-28 animate-pulse`} aria-hidden />}>
         <BudgetCard />
       </Suspense>

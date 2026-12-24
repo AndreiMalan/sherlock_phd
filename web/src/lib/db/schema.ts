@@ -1,4 +1,4 @@
-import { pgTable, text, real, integer, serial, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, real, integer, serial, smallint, boolean, timestamp, jsonb, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 
 /** One row per journal per WoS category, as in the JCR export. */
 export const journals = pgTable(
@@ -61,6 +61,134 @@ export const themeProfiles = pgTable("theme_profiles", {
   builtAt: timestamp("built_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The user's 👍/👎 on papers, per theme. Liked and disliked papers become examples in the
+ * Screener prompt (spec §5.3). `paperKey` is the DOI, or "title:" + normalized title without one.
+ */
+export const feedback = pgTable(
+  "feedback",
+  {
+    id: serial("id").primaryKey(),
+    theme: text("theme").notNull(),
+    paperKey: text("paper_key").notNull(),
+    title: text("title").notNull(),
+    abstract: text("abstract"),
+    /** 1 = 👍, -1 = 👎. Clearing a vote deletes the row. */
+    vote: smallint("vote").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("feedback_theme_paper_idx").on(t.theme, t.paperKey)],
+);
+
+/**
+ * One search-and-rank run (spec §5.1). It is a step machine: `step` is the next step to run,
+ * and every step's output is stored, so a resumed run never repeats paid work.
+ */
+export const runs = pgTable(
+  "runs",
+  {
+    id: text("id").primaryKey(),
+    themes: jsonb("themes").notNull(),
+    focus: text("focus"),
+    fromYear: integer("from_year").notNull(),
+    toYear: integer("to_year").notNull(),
+    topN: integer("top_n").notNull(),
+    /** queued | running | paused | stopped | done */
+    status: text("status").notNull(),
+    /** search | select | screen | rank | done */
+    step: text("step").notNull(),
+    /** { done, total } within the current step. */
+    progress: jsonb("progress").notNull().default({ done: 0, total: 0 }),
+    /** Why the run paused (budget, errors), shown to the user. */
+    message: text("message"),
+    stopRequested: boolean("stop_requested").notNull().default(false),
+    /** Profiles as they were when the run started (edits during a run don't change it). */
+    profiles: jsonb("profiles").notNull(),
+    /** Counts for the run report (found, set aside by reason, screened, sources off). */
+    stats: jsonb("stats").notNull().default({}),
+    estimateUsd: real("estimate_usd").notNull(),
+    /** Last sign of life from the worker; a running run with an old heartbeat can be taken over. */
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("runs_created_idx").on(t.createdAt)],
+);
+
+/** One query against one source in a run, with its results once done. */
+export const runQueries = pgTable(
+  "run_queries",
+  {
+    id: serial("id").primaryKey(),
+    runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    theme: text("theme").notNull(),
+    source: text("source").notNull(),
+    query: text("query").notNull(),
+    /** pending | done | failed */
+    status: text("status").notNull().default("pending"),
+    hits: jsonb("hits"),
+    error: text("error"),
+  },
+  (t) => [index("run_queries_run_idx").on(t.runId)],
+);
+
+/** Paper metadata, shared across runs. `key` is the DOI, or "title:" + normalized title. */
+export const papers = pgTable("papers", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  doi: text("doi"),
+  title: text("title").notNull(),
+  /** The merged record (FoundPaper without run-specific fields). */
+  data: jsonb("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A paper's place in a run: set aside (with a reason) or a candidate with its screening and score. */
+export const runPapers = pgTable(
+  "run_papers",
+  {
+    runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    paperId: integer("paper_id").notNull().references(() => papers.id),
+    /** Theme whose profile the paper is screened against. */
+    theme: text("theme").notNull(),
+    setAsideReason: text("set_aside_reason"),
+    keywordScore: integer("keyword_score").notNull().default(0),
+    queryHits: integer("query_hits").notNull().default(0),
+    screened: boolean("screened").notNull().default(false),
+    relevance: integer("relevance"),
+    reason: text("reason"),
+    /** JCR quality at the time of the run (null = not in JCR). */
+    journal: jsonb("journal"),
+    /** Score breakdown and total (null until ranked). */
+    score: jsonb("score"),
+    total: real("total"),
+    rank: integer("rank"),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.paperId] }), index("run_papers_rank_idx").on(t.runId, t.rank)],
+);
+
+/**
+ * The user's Library (spec: "one Library with two sections"): saved papers now, saved ideas
+ * from Phase 5. `refId` is papers.id for a paper. `snapshot` keeps what the user saw when saving
+ * (score, journal quality, the Screener's reason), so it survives later runs.
+ */
+export const libraryItems = pgTable(
+  "library_items",
+  {
+    id: serial("id").primaryKey(),
+    /** paper | idea */
+    kind: text("kind").notNull(),
+    refId: integer("ref_id").notNull(),
+    /** The run it was saved from (null if that run was deleted). */
+    runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    snapshot: jsonb("snapshot").notNull().default({}),
+    note: text("note"),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("library_kind_ref_idx").on(t.kind, t.refId)],
+);
 
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
