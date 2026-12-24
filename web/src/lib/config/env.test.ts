@@ -23,3 +23,16 @@ describe("resolveDataPath", () => {
     expect(resolveDataPath(env, abs)).toBe(abs);
   });
 });
+
+describe("pasted values", () => {
+  it("drops whitespace, line breaks and one pair of surrounding quotes", async () => {
+    const { loadEnv, unquote } = await import("./env");
+    expect(unquote("  sk-abc\n")).toBe("sk-abc");
+    expect(unquote('"sk-abc"')).toBe("sk-abc");
+    expect(unquote("'sk-abc' ")).toBe("sk-abc");
+    expect(unquote('"sk-abc')).toBe('"sk-abc');
+    expect(unquote("a\"b")).toBe("a\"b");
+    expect(loadEnv({ ANTHROPIC_API_KEY: ' "sk-abc"\r\n', OPENALEX_API_KEY: '""' })).toMatchObject({ ANTHROPIC_API_KEY: "sk-abc" });
+    expect(loadEnv({ OPENALEX_API_KEY: '""' }).OPENALEX_API_KEY).toBeUndefined();
+  });
+});

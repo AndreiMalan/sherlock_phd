@@ -40,12 +40,25 @@ const EnvSchema = z.object({
 export type Env = z.infer<typeof EnvSchema>;
 
 /**
+ * A pasted value without surrounding whitespace or one pair of matching quotes, which dashboards
+ * and .env files easily pick up (a key sent with them is rejected as invalid).
+ */
+export function unquote(value: string): string {
+  const v = value.trim();
+  const q = v[0];
+  return v.length >= 2 && (q === '"' || q === "'") && v.endsWith(q) ? v.slice(1, -1).trim() : v;
+}
+
+/**
  * Parse environment variables into a typed config.
- * Empty strings are treated as unset so blank lines in .env.local don't count as keys.
+ * Values are trimmed and unquoted (see unquote); empty strings are treated as unset so blank lines in .env.local don't count as keys.
  */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
   const cleaned = Object.fromEntries(
-    Object.entries(source).filter(([, v]) => v !== undefined && v.trim() !== ""),
+    Object.entries(source)
+      .filter((e): e is [string, string] => e[1] !== undefined)
+      .map(([k, v]) => [k, unquote(v)] as const)
+      .filter(([, v]) => v !== ""),
   );
   return EnvSchema.parse(cleaned);
 }
