@@ -165,6 +165,8 @@ export const runPapers = pgTable(
     score: jsonb("score"),
     total: real("total"),
     rank: integer("rank"),
+    /** Why a top-N paper has no full text, or why it could not be analysed (shown to the user). */
+    note: text("note"),
   },
   (t) => [primaryKey({ columns: [t.runId, t.paperId] }), index("run_papers_rank_idx").on(t.runId, t.rank)],
 );
@@ -189,6 +191,42 @@ export const libraryItems = pgTable(
   },
   (t) => [uniqueIndex("library_kind_ref_idx").on(t.kind, t.refId)],
 );
+
+/** A paper's full text: where the PDF is and its text per page (page n = pages[n - 1]). */
+export const fulltexts = pgTable("fulltexts", {
+  paperId: integer("paper_id").primaryKey().references(() => papers.id, { onDelete: "cascade" }),
+  /** oa = downloaded open-access PDF; folder = a PDF the user copied into Full_text_articles. */
+  source: text("source").notNull(),
+  path: text("path").notNull(),
+  sha256: text("sha256").notNull(),
+  pageCount: integer("page_count").notNull(),
+  chars: integer("chars").notNull(),
+  pages: jsonb("pages").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** PDFs in Full_text_articles that could not be matched to a paper (the "Unmatched PDFs" tray). */
+export const unmatchedPdfs = pgTable("unmatched_pdfs", {
+  sha256: text("sha256").primaryKey(),
+  path: text("path").notNull(),
+  /** The first pages' text, for re-matching later and for the user's manual match. */
+  firstText: text("first_text").notNull(),
+  /** null = readable but unmatched; otherwise why it can't be used (e.g. no text layer). */
+  problem: text("problem"),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The Reader's verified analysis of a paper, read once and cached (re-read when a PDF replaces an abstract). */
+export const analyses = pgTable("analyses", {
+  paperId: integer("paper_id").primaryKey().references(() => papers.id, { onDelete: "cascade" }),
+  /** fulltext | abstract */
+  basis: text("basis").notNull(),
+  /** The full text it was read from (null for abstract-only). */
+  fulltextSha: text("fulltext_sha"),
+  analysis: jsonb("analysis").notNull(),
+  model: text("model").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;

@@ -10,4 +10,8 @@ export const UI_DEFAULTS = {
   recentRuns: 8,
   /** Longest note a user can keep on a saved Library item. */
   maxNoteChars: 2_000,
+  /** Name of the user's university library, on the "Download via …" button (LIBRARY_PROXY_PREFIX). */
+  libraryName: "BCU",
+  /** Characters of an unmatched PDF's first page shown in the tray, to recognise it. */
+  trayPreviewChars: 240,
 } as const;

@@ -1,10 +1,19 @@
+import path from "node:path";
 import { Suspense } from "react";
 import Link from "next/link";
 import { io } from "next/cache";
 import { getTheme } from "@/lib/config/themes";
-import { getDb } from "@/lib/db/client";
+import { getDb, type Db } from "@/lib/db/client";
+import { loadEnv } from "@/lib/config/env";
+import { UI_DEFAULTS } from "@/lib/config/ui";
+import { fulltextSources, listUnmatched } from "@/lib/fulltext/store";
 import { listSavedPapers } from "@/lib/library/store";
+import type { Analysis } from "@/lib/reader/schema";
+import { getAnalysis } from "@/lib/reader/store";
+import { recentRuns, runPaperList } from "@/lib/run/store";
 import { plural } from "@/lib/text";
+import { BasisLine, SummaryParagraphs } from "@/components/analysis-view";
+import { ScanButton, UnmatchedTray } from "@/components/fulltext-tray";
 import { NoteForm } from "@/components/note-form";
 import { PaperCard } from "@/components/paper-card";
 import { SaveButton } from "@/components/save-button";
@@ -14,7 +23,11 @@ const CARD = "rounded-[22px] border border-line bg-card p-6";
 /** Saved papers with what made them worth saving, and a note each. */
 async function SavedPapers() {
   await io();
-  const saved = await listSavedPapers(await getDb());
+  const db = await getDb();
+  const saved = await listSavedPapers(db);
+  const ids = saved.map((s) => s.paperId);
+  const [fulltext, analyses] = await Promise.all([fulltextSources(db, ids), Promise.all(ids.map((id) => getAnalysis(db, id)))]);
+  const analysisOf = new Map(ids.map((id, i) => [id, analyses[i]]));
   if (!saved.length) {
     return (
       <p className="text-sm text-mute">
@@ -29,15 +42,16 @@ async function SavedPapers() {
           <PaperCard
             p={{
               paperId: s.paperId, paper: s.paper, theme: s.snapshot.theme ?? "urbanism", rank: null, total: s.snapshot.total,
-              score: s.snapshot.score, relevance: s.snapshot.relevance, reason: s.snapshot.reason, journal: s.snapshot.journal, setAsideReason: null,
+              score: s.snapshot.score, relevance: s.snapshot.relevance, reason: s.snapshot.reason, journal: s.snapshot.journal, setAsideReason: null, note: null,
             }}
             vote={0}
             showVotes={false}
+            reading={{ fulltext: fulltext.get(s.paperId) ?? null, basis: analysisOf.get(s.paperId)?.basis ?? null }}
             meta={`Saved ${s.savedAt.toISOString().slice(0, 10)}${s.snapshot.theme ? ` · ${getTheme(s.snapshot.theme).label}` : ""}${s.snapshot.rank ? ` · was #${s.snapshot.rank} in its run` : ""}`}
             actions={<SaveButton paperId={s.paperId} runId={s.runId} saved />}
             footer={
               <>
-                <p className="mt-3 rounded-lg bg-soft px-3 py-2 text-xs text-mute">Full-text analysis (summary, findings, gaps) attaches here automatically once Phase 4 reads the paper.</p>
+                <AnalysisSummary paperId={s.paperId} analysis={analysisOf.get(s.paperId)?.analysis ?? null} />
                 <NoteForm paperId={s.paperId} note={s.note} />
               </>
             }
@@ -45,6 +59,60 @@ async function SavedPapers() {
         </div>
       ))}
       <p className="text-xs text-mute">{plural(saved.length, "saved paper")}. Saved papers are not shown as new in later runs.</p>
+    </div>
+  );
+}
+
+/** A saved paper's analysis summary, linking to the full analysis on its detail page. */
+function AnalysisSummary({ paperId, analysis }: { paperId: number; analysis: Analysis | null }) {
+  if (!analysis) {
+    return <p className="mt-3 rounded-lg bg-soft px-3 py-2 text-xs text-mute">Not analysed yet. Papers are read when they reach a run&apos;s top list.</p>;
+  }
+  return (
+    <details className="mt-3 rounded-lg bg-soft px-3 py-2">
+      <summary className="cursor-pointer text-sm font-semibold">Summary</summary>
+      <div className="mt-2">
+        <SummaryParagraphs a={analysis} />
+        <BasisLine a={analysis} />
+        <Link href={`/papers/${paperId}`} className="mt-2 inline-block text-sm text-accent">
+          Findings, limitations and citation →
+        </Link>
+      </div>
+    </details>
+  );
+}
+
+/** Papers the user can match an unmatched PDF to: saved papers and recent runs' top papers. */
+async function matchChoices(db: Db): Promise<{ paperId: number; label: string }[]> {
+  const out = new Map<number, string>();
+  const label = (p: { title: string; year: number | null }) => `${p.title}${p.year ? ` (${p.year})` : ""}`;
+  for (const s of await listSavedPapers(db)) out.set(s.paperId, label(s.paper));
+  for (const run of (await recentRuns(db, UI_DEFAULTS.recentRuns)).filter((r) => r.status === "done")) {
+    for (const p of await runPaperList(db, run.id, { limit: run.topN })) if (!out.has(p.paperId)) out.set(p.paperId, label(p.paper));
+  }
+  return [...out].map(([paperId, l]) => ({ paperId, label: l })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The user's PDFs: Scan folder, and the tray of PDFs Sherlock could not match to a paper. */
+async function YourPdfs() {
+  await io();
+  const db = await getDb();
+  const [tray, choices] = await Promise.all([listUnmatched(db), matchChoices(db)]);
+  return (
+    <div className={`${CARD} space-y-4`}>
+      <div>
+        <p className="text-sm">
+          Copy PDFs you downloaded (for example through the library) into <span className="font-semibold">{loadEnv().FULLTEXT_DIR}</span>, then scan.
+          Each PDF is matched to its paper by DOI or title, and the paper is read from its full text.
+        </p>
+        <div className="mt-3">
+          <ScanButton />
+        </div>
+      </div>
+      <UnmatchedTray
+        items={tray.map((u) => ({ sha: u.sha256, name: path.basename(u.path), preview: u.firstText.slice(0, UI_DEFAULTS.trayPreviewChars), problem: u.problem }))}
+        choices={choices}
+      />
     </div>
   );
 }
@@ -61,6 +129,12 @@ export default function Page() {
         <h2 className="text-sm font-semibold tracking-wider text-mute uppercase">Saved papers</h2>
         <Suspense fallback={<div className={`${CARD} h-32 animate-pulse`} aria-hidden />}>
           <SavedPapers />
+        </Suspense>
+      </section>
+      <section aria-label="Your PDFs" className="space-y-3">
+        <h2 className="text-sm font-semibold tracking-wider text-mute uppercase">Your PDFs</h2>
+        <Suspense fallback={<div className={`${CARD} h-24 animate-pulse`} aria-hidden />}>
+          <YourPdfs />
         </Suspense>
       </section>
       <section aria-label="Saved ideas" className="space-y-3">

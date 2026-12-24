@@ -58,6 +58,8 @@ export type RankedPaper = {
   reason: string | null;
   journal: JournalQuality | null;
   setAsideReason: string | null;
+  /** Why a top paper has no full text or could not be analysed (set by the fetch and read steps). */
+  note: string | null;
 };
 
 /** Map a runs row to the view type. */
@@ -93,8 +95,30 @@ export async function runPaperList(db: Db, runId: string, opts: { setAside?: boo
   return rows.map(({ rp, data }) => ({
     paperId: rp.paperId, paper: data as RankedPaper["paper"], theme: rp.theme as ThemeId, rank: rp.rank, total: rp.total,
     score: rp.score as ScoreBreakdown | null, relevance: rp.relevance, reason: rp.reason, journal: rp.journal as JournalQuality | null,
-    setAsideReason: rp.setAsideReason,
+    setAsideReason: rp.setAsideReason, note: rp.note,
   }));
+}
+
+/**
+ * A paper's ranking in `runId`, or (without a run) in the most recent run that ranked it; null when
+ * no run ranked it. Used by the Paper detail page for the score and the theme to vote under.
+ */
+export async function latestRanking(db: Db, paperId: number, runId?: string): Promise<(RankedPaper & { runId: string; topN: number }) | null> {
+  const [row] = await db
+    .select({ rp: runPapers, data: papers.data, topN: runs.topN })
+    .from(runPapers)
+    .innerJoin(papers, eq(papers.id, runPapers.paperId))
+    .innerJoin(runs, eq(runs.id, runPapers.runId))
+    .where(and(eq(runPapers.paperId, paperId), isNull(runPapers.setAsideReason), runId ? eq(runPapers.runId, runId) : undefined))
+    .orderBy(desc(runs.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const { rp, data, topN } = row;
+  return {
+    paperId: rp.paperId, paper: data as RankedPaper["paper"], theme: rp.theme as ThemeId, rank: rp.rank, total: rp.total,
+    score: rp.score as ScoreBreakdown | null, relevance: rp.relevance, reason: rp.reason, journal: rp.journal as JournalQuality | null,
+    setAsideReason: rp.setAsideReason, note: rp.note, runId: rp.runId, topN,
+  };
 }
 
 /** A stored paper's metadata by id, or null. */

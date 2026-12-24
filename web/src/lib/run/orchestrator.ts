@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { BudgetExceededError } from "@/lib/agents/errors";
 import type { AgentRunner } from "@/lib/agents/runner";
-import { RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
+import { READER, RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
@@ -11,12 +11,14 @@ import type { JournalQuality } from "@/lib/jcr/lookup";
 import { savedPaperRefs } from "@/lib/library/store";
 import { getProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
+import { buildReaderSystem, estimateReadUsd } from "@/lib/reader/reader";
 import { estimateScreenUsd, screenPapers, type ScreenExamples } from "@/lib/screener/screener";
 import type { InactiveSource } from "@/lib/sources/registry";
 import type { Candidate, Source } from "@/lib/sources/types";
 import { dedupe, hitsFor, type Hit } from "./dedupe";
 import { enrichWithJournals } from "./enrich";
 import { prefilter } from "./prefilter";
+import { stepFetch, stepRead, type FulltextDeps, type ReadingStats } from "./reading-steps";
 import { planQueries } from "./queries";
 import { citationsPerYear, percentiles, scorePaper } from "./scoring";
 import type { FoundPaper } from "./types";
@@ -27,12 +29,12 @@ export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; to
 /** Run status as stored. */
 export type RunStatus = "queued" | "running" | "paused" | "stopped" | "done";
 /** Steps in order; `done` means nothing is left. */
-export const RUN_STEPS = ["search", "select", "screen", "rank", "done"] as const;
+export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read", "done"] as const;
 /** A run step. */
 export type RunStep = (typeof RUN_STEPS)[number];
 
 /** Counts for the run report. */
-export type RunStats = {
+export type RunStats = ReadingStats & {
   inactiveSources?: InactiveSource[];
   queries?: number;
   failedQueries?: number;
@@ -43,8 +45,11 @@ export type RunStats = {
   unrated?: number;
 };
 
-/** What a run needs from the outside world (lets tests pass fakes). */
-export type RunDeps = { runner: AgentRunner; sources: Source[]; now?: () => Date };
+/**
+ * What a run needs from the outside world (lets tests pass fakes). Without `fulltext`, no folder
+ * is scanned and nothing is downloaded: every paper is read from its abstract.
+ */
+export type RunDeps = { runner: AgentRunner; sources: Source[]; fulltext?: FulltextDeps; now?: () => Date };
 
 /** A run cannot start (missing profile, another run in progress, no sources…). */
 export class RunInputError extends Error {
@@ -60,8 +65,12 @@ export type RunEstimate = {
   queries: number;
   /** OpenAlex calls are charged to its own free daily budget, not to Claude. */
   openAlexUsd: number;
-  /** Upper bound for the Claude calls (Screener on the maximum number of candidates). */
+  /** Upper bound for the Claude calls: Screener and Reader together. */
   claudeUsd: number;
+  /** Screener on the maximum number of candidates. */
+  screenUsd: number;
+  /** Reader on the top N, assuming every paper has a full-length text. */
+  readUsd: number;
 };
 
 /** Load the profiles for the chosen themes, or explain which one is missing. */
@@ -101,9 +110,14 @@ export async function estimateRun(db: Db, input: RunInput, sourceCount: number):
   const profiles = await loadProfiles(db, input.themes);
   const examples = await examplesFor(db, input.themes);
   const queries = profiles.reduce((n, p) => n + planQueries(p, input.focus).length, 0);
-  const claudeUsd = profiles.reduce((sum, p) => sum + estimateScreenUsd(p, examples.get(p.theme)!, RUN_LIMITS.maxCandidates), 0);
+  const screenUsd = profiles.reduce((sum, p) => sum + estimateScreenUsd(p, examples.get(p.theme)!, RUN_LIMITS.maxCandidates), 0);
+  const readerSystem = Math.max(...profiles.map((p) => buildReaderSystem(p).length));
+  const readUsd = input.topN * estimateReadUsd(readerSystem, READER.maxChars);
   const pages = Math.ceil(SOURCE_DEFAULTS.resultsPerQuery / SOURCE_DEFAULTS.openAlexPerPage);
-  return { queries, openAlexUsd: queries * Math.min(sourceCount, 1) * pages * SOURCE_DEFAULTS.openAlexUsdPerCall, claudeUsd };
+  return {
+    queries, openAlexUsd: queries * Math.min(sourceCount, 1) * pages * SOURCE_DEFAULTS.openAlexUsdPerCall,
+    claudeUsd: screenUsd + readUsd, screenUsd, readUsd,
+  };
 }
 
 /** True when a run is in progress (a live worker, not a dead one). */
@@ -209,6 +223,8 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       else if (step === "select") await stepSelect(db, run);
       else if (step === "screen") await stepScreen(db, run, deps, checkpoint);
       else if (step === "rank") await stepRank(db, run, now().getFullYear());
+      else if (step === "fetch") await mergeStats(db, runId, deps.fulltext ? await stepFetch(db, run, deps.fulltext, checkpoint) : {});
+      else if (step === "read") await mergeStats(db, runId, await stepRead(db, run, deps.runner, checkpoint));
       await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
     }
     await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));

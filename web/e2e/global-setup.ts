@@ -11,4 +11,9 @@ export default function globalSetup() {
   fs.rmSync(E2E_ROOT, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "Street view imagery in urban analytics and gis- A review.pdf"), makePdf(["Sample paper body"]));
+  // A downloaded PDF with no DOI or known title: the run's folder scan puts it in the Unmatched tray.
+  const fulltext = path.join(E2E_ROOT, "Full_text_articles");
+  fs.mkdirSync(fulltext, { recursive: true });
+  const body = Array.from({ length: 40 }, (_, i) => `Line ${i} of a downloaded paper about neighbourhood imagery.`).join("\n");
+  fs.writeFileSync(path.join(fulltext, "download (3).pdf"), makePdf([body, body]));
 }

@@ -10,19 +10,23 @@ import { plural } from "@/lib/text";
 import { PaperCard } from "@/components/paper-card";
 import { SaveButton } from "@/components/save-button";
 import { savedPaperIds } from "@/lib/library/store";
+import { fulltextSources, type FulltextSource } from "@/lib/fulltext/store";
+import { analysisInfo } from "@/lib/reader/store";
+import type { ReadingStatus } from "@/components/paper-card";
 
 const CARD = "rounded-[22px] border border-line bg-card p-6";
 const PILL = "rounded-full px-3 py-1 text-sm";
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 /** Papers tab filters, from the URL. */
-type Filters = { run?: string; quartile?: "q1" | "q2"; oa?: boolean };
+type Filters = { run?: string; quartile?: "q1" | "q2"; oa?: boolean; ft?: boolean };
 
-/** Read the filters from `?run=&quartile=q1|q2&oa=1`. */
+/** Read the filters from `?run=&quartile=q1|q2&oa=1&ft=1` (open access and full text are exclusive). */
 function readFilters(sp: Awaited<SearchParams>): Filters {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const quartile = one(sp.quartile);
-  return { run: one(sp.run), quartile: quartile === "q1" || quartile === "q2" ? quartile : undefined, oa: one(sp.oa) === "1" };
+  const ft = one(sp.ft) === "1";
+  return { run: one(sp.run), quartile: quartile === "q1" || quartile === "q2" ? quartile : undefined, oa: !ft && one(sp.oa) === "1", ft };
 }
 
 /** URL for these filters. */
@@ -31,16 +35,18 @@ function href(f: Filters): string {
   if (f.run) q.set("run", f.run);
   if (f.quartile) q.set("quartile", f.quartile);
   if (f.oa) q.set("oa", "1");
+  if (f.ft) q.set("ft", "1");
   const s = q.toString();
   return s ? `/papers?${s}` : "/papers";
 }
 
-/** Does a paper pass the quartile / open-access filters? */
-function passes(p: RankedPaper, f: Filters): boolean {
+/** Does a paper pass the quartile / open-access / full-text filters? */
+function passes(p: RankedPaper, f: Filters, fulltext: Map<number, FulltextSource>): boolean {
   const q = p.journal?.bestAisQuartile;
   if (f.quartile === "q1" && q !== "Q1") return false;
   if (f.quartile === "q2" && q !== "Q1" && q !== "Q2") return false;
   if (f.oa && !p.paper.isOa) return false;
+  if (f.ft && !fulltext.has(p.paperId)) return false;
   return true;
 }
 
@@ -59,8 +65,9 @@ function FilterBar({ f }: { f: Filters }) {
         {pill("Q1–Q2", { ...f, quartile: "q2" }, f.quartile === "q2")}
       </nav>
       <nav aria-label="Access" className="inline-flex rounded-full bg-soft p-1">
-        {pill("Any access", { ...f, oa: false }, !f.oa)}
-        {pill("Open access", { ...f, oa: true }, Boolean(f.oa))}
+        {pill("Any access", { ...f, oa: false, ft: false }, !f.oa && !f.ft)}
+        {pill("Open access", { ...f, oa: true, ft: false }, Boolean(f.oa))}
+        {pill("Full text", { ...f, oa: false, ft: true }, Boolean(f.ft))}
       </nav>
     </div>
   );
@@ -114,8 +121,11 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
   const [ranked, setAside, votes, saved] = await Promise.all([
     runPaperList(db, run.id), runPaperList(db, run.id, { setAside: true }), loadVotes(run.themes), savedPaperIds(db),
   ]);
+  const ids = ranked.map((p) => p.paperId);
+  const [fulltext, analysed] = await Promise.all([fulltextSources(db, ids), analysisInfo(db, ids)]);
+  const reading = (p: RankedPaper): ReadingStatus => ({ fulltext: fulltext.get(p.paperId) ?? null, basis: analysed.get(p.paperId)?.basis ?? null });
   const save = (p: RankedPaper) => <SaveButton paperId={p.paperId} runId={run.id} saved={saved.has(p.paperId)} />;
-  const shown = ranked.filter((p) => passes(p, f));
+  const shown = ranked.filter((p) => passes(p, f, fulltext));
   const top = shown.filter((p) => p.rank !== null && p.rank <= run.topN);
   const more = shown.filter((p) => p.rank === null || p.rank > run.topN).slice(0, UI_DEFAULTS.moreCandidates);
   const voteOf = (p: RankedPaper) => votes.get(`${p.theme}|${paperKey(p.paper)}`) ?? 0;
@@ -143,7 +153,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
 
       <section aria-label="Top papers" className="space-y-3">
         {top.map((p) => (
-          <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} />
+          <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} reading={reading(p)} runId={run.id} />
         ))}
         {top.length === 0 && <p className="text-sm text-mute">No top paper matches these filters.</p>}
       </section>
@@ -153,7 +163,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
           <summary className="cursor-pointer font-semibold">More candidates ({more.length})</summary>
           <div className="mt-4 space-y-3">
             {more.map((p) => (
-              <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} />
+              <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} reading={reading(p)} runId={run.id} />
             ))}
           </div>
         </details>

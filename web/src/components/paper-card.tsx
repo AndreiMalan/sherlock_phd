@@ -1,5 +1,8 @@
+import Link from "next/link";
 import { BALANCED_WEIGHTS } from "@/lib/config/scoring";
 import type { Vote } from "@/lib/feedback/store";
+import type { FulltextSource } from "@/lib/fulltext/store";
+import type { AnalysisBasis } from "@/lib/reader/schema";
 import { venueKind } from "@/lib/run/prefilter";
 import type { RankedPaper } from "@/lib/run/store";
 import { VoteButtons } from "./vote-buttons";
@@ -26,8 +29,19 @@ function authorLine(authors: string[]): string {
   return authors.length > 3 ? `${authors.slice(0, 3).join(", ")} et al.` : authors.join(", ");
 }
 
+/** What Sherlock has for a paper: where its full text came from and what the analysis was based on. */
+export type ReadingStatus = { fulltext: FulltextSource | null; basis: AnalysisBasis | null };
+
+/** Full-text / analysis chip: "Read from full text", "Read from abstract", or "Full text, not read yet". */
+export function ReadingChip({ status }: { status: ReadingStatus }) {
+  if (status.basis === "fulltext") return <span className={`${CHIP} text-ok`}>Read from full text</span>;
+  if (status.basis === "abstract") return <span className={`${CHIP} text-warn`}>Abstract only · lower confidence</span>;
+  if (status.fulltext) return <span className={`${CHIP} text-mute`}>Full text, not read yet</span>;
+  return null;
+}
+
 /** Journal quality chips from the JCR file. */
-function JournalChips({ p }: { p: RankedPaper }) {
+export function JournalChips({ p }: { p: RankedPaper }) {
   const j = p.journal;
   return (
     <span className="inline-flex flex-wrap gap-1">
@@ -49,7 +63,7 @@ function JournalChips({ p }: { p: RankedPaper }) {
 }
 
 /** The four weighted parts of the score as bars. */
-function Breakdown({ score }: { score: NonNullable<RankedPaper["score"]> }) {
+export function Breakdown({ score }: { score: NonNullable<RankedPaper["score"]> }) {
   const rows = [
     ["Relevance", score.relevance, BALANCED_WEIGHTS.relevance],
     ["Journal", score.journal, BALANCED_WEIGHTS.journal],
@@ -78,12 +92,18 @@ function Breakdown({ score }: { score: NonNullable<RankedPaper["score"]> }) {
 /**
  * One ranked paper: score, metadata, journal quality, the Screener's reason, breakdown, feedback
  * and extra `actions` (e.g. ☆ Save). `meta` replaces the rank line's prefix; `footer` goes below.
+ * The title opens the Paper detail page (for `runId`'s ranking when given); `reading` adds the
+ * full-text chip and a link to the stored PDF.
  */
 export function PaperCard({
-  p, vote, actions, showVotes = true, meta, footer,
-}: { p: RankedPaper; vote: Vote; actions?: React.ReactNode; showVotes?: boolean; meta?: string; footer?: React.ReactNode }) {
+  p, vote, actions, showVotes = true, meta, footer, reading, runId,
+}: {
+  p: RankedPaper; vote: Vote; actions?: React.ReactNode; showVotes?: boolean; meta?: string; footer?: React.ReactNode;
+  reading?: ReadingStatus; runId?: string;
+}) {
   const d = p.paper;
-  const link = d.doi ? `https://doi.org/${d.doi}` : d.oaUrl;
+  const detail = `/papers/${p.paperId}${runId ? `?run=${runId}` : ""}`;
+  const pdf = reading?.fulltext ? `/api/papers/${p.paperId}/pdf` : d.oaUrl;
   return (
     <article className="rounded-[22px] border border-line bg-card p-5">
       <div className="flex gap-4">
@@ -94,18 +114,16 @@ export function PaperCard({
             {d.year ?? ""} {d.venue ? `· ${d.venue}` : ""} · {d.citedBy} citations
           </p>
           <h3 className="mt-0.5 text-base leading-snug font-semibold">
-            {link ? (
-              <a href={link} target="_blank" rel="noreferrer" className="hover:text-accent">
-                {d.title}
-              </a>
-            ) : (
-              d.title
-            )}
+            <Link href={detail} className="hover:text-accent">
+              {d.title}
+            </Link>
           </h3>
           {d.authors.length > 0 && <p className="mt-0.5 text-xs text-mute">{authorLine(d.authors)}</p>}
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-1">
             <JournalChips p={p} />
+            {reading && <ReadingChip status={reading} />}
           </div>
+          {p.note && <p className="mt-2 text-xs text-warn">{p.note}</p>}
           {p.reason && (
             <p className="mt-2 text-sm">
               <span className="text-mute">Why: </span>
@@ -123,8 +141,8 @@ export function PaperCard({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {showVotes && <VoteButtons theme={p.theme} paperId={p.paperId} vote={vote} />}
             {actions}
-            {d.oaUrl && (
-              <a href={d.oaUrl} target="_blank" rel="noreferrer" className="text-sm text-accent">
+            {pdf && (
+              <a href={pdf} target="_blank" rel="noreferrer" className="text-sm text-accent">
                 Open PDF
               </a>
             )}

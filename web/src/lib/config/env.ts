@@ -12,6 +12,11 @@ const EnvSchema = z.object({
   SHERLOCK_ROOT: z.string().default(".."),
   JCR_XLSX_PATH: z.string().default("JCR_Concatenat_Editia 2024.xlsx"),
   FULLTEXT_DIR: z.string().default("Full_text_articles"),
+  /**
+   * The library's proxy prefix (e.g. "https://proxy.example.ro/login?url="). Used only to build the
+   * "Download via BCU" link the user opens in their own browser; its host is never fetched (spec C1).
+   */
+  LIBRARY_PROXY_PREFIX: z.string().optional(),
   PGLITE_DIR: z.string().default(".data/pglite"),
   /** "fixture" replays saved agent outputs: no network, no cost. */
   SHERLOCK_AGENT_MODE: z.enum(["live", "fixture"]).default("live"),

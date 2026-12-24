@@ -1,5 +1,5 @@
 /**
- * Test helper: build a minimal, valid PDF whose pages each show one line of text.
+ * Test helper: build a minimal, valid PDF; each page shows its text, one line per "\n".
  * Offsets in the xref table are computed exactly so any PDF reader accepts it.
  */
 export function makePdf(pageTexts: string[]): Uint8Array {
@@ -12,8 +12,8 @@ export function makePdf(pageTexts: string[]): Uint8Array {
   objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
   pageTexts.forEach((text, i) => {
     const pageObj = firstPageObj + i * 2;
-    const escaped = text.replace(/([\\()])/g, "\\$1");
-    const stream = `BT /F1 12 Tf 72 720 Td (${escaped}) Tj ET`;
+    const lines = text.split("\n").map((l) => `(${l.replace(/([\\()])/g, "\\$1")}) Tj`);
+    const stream = `BT /F1 10 Tf 12 TL 72 740 Td ${lines.join(" T* ")} ET`;
     objects[pageObj] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageObj + 1} 0 R >>`;
     objects[pageObj + 1] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
