@@ -9,6 +9,7 @@ import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
 import { feedbackExamples, paperKey } from "@/lib/feedback/store";
 import type { JournalQuality } from "@/lib/jcr/lookup";
 import { savedPaperRefs } from "@/lib/library/store";
+import { estimateIdeasUsd, stepIdeate, stepSynthesize, type IdeaStats } from "@/lib/ideas/steps";
 import { getProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { buildReaderSystem, estimateReadUsd } from "@/lib/reader/reader";
@@ -29,12 +30,12 @@ export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; to
 /** Run status as stored. */
 export type RunStatus = "queued" | "running" | "paused" | "stopped" | "done";
 /** Steps in order; `done` means nothing is left. */
-export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read", "done"] as const;
+export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read", "synthesize", "ideate", "done"] as const;
 /** A run step. */
 export type RunStep = (typeof RUN_STEPS)[number];
 
 /** Counts for the run report. */
-export type RunStats = ReadingStats & {
+export type RunStats = ReadingStats & IdeaStats & {
   inactiveSources?: InactiveSource[];
   queries?: number;
   failedQueries?: number;
@@ -65,12 +66,14 @@ export type RunEstimate = {
   queries: number;
   /** OpenAlex calls are charged to its own free daily budget, not to Claude. */
   openAlexUsd: number;
-  /** Upper bound for the Claude calls: Screener and Reader together. */
+  /** Upper bound for the Claude calls: Screener, Reader, Gap Synthesizer and idea agents together. */
   claudeUsd: number;
   /** Screener on the maximum number of candidates. */
   screenUsd: number;
   /** Reader on the top N, assuming every paper has a full-length text. */
   readUsd: number;
+  /** Gap Synthesizer, Idea Generator and Contrarian, assuming every idea needs all review rounds. */
+  ideasUsd: number;
 };
 
 /** Load the profiles for the chosen themes, or explain which one is missing. */
@@ -113,10 +116,11 @@ export async function estimateRun(db: Db, input: RunInput, sourceCount: number):
   const screenUsd = profiles.reduce((sum, p) => sum + estimateScreenUsd(p, examples.get(p.theme)!, RUN_LIMITS.maxCandidates), 0);
   const readerSystem = Math.max(...profiles.map((p) => buildReaderSystem(p).length));
   const readUsd = input.topN * estimateReadUsd(readerSystem, READER.maxChars);
+  const ideasUsd = estimateIdeasUsd(profiles.length, input.topN);
   const pages = Math.ceil(SOURCE_DEFAULTS.resultsPerQuery / SOURCE_DEFAULTS.openAlexPerPage);
   return {
     queries, openAlexUsd: queries * Math.min(sourceCount, 1) * pages * SOURCE_DEFAULTS.openAlexUsdPerCall,
-    claudeUsd: screenUsd + readUsd, screenUsd, readUsd,
+    claudeUsd: screenUsd + readUsd + ideasUsd, screenUsd, readUsd, ideasUsd,
   };
 }
 
@@ -225,6 +229,8 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       else if (step === "rank") await stepRank(db, run, now().getFullYear());
       else if (step === "fetch") await mergeStats(db, runId, deps.fulltext ? await stepFetch(db, run, deps.fulltext, checkpoint) : {});
       else if (step === "read") await mergeStats(db, runId, await stepRead(db, run, deps.runner, checkpoint));
+      else if (step === "synthesize") await mergeStats(db, runId, await stepSynthesize(db, run, deps.runner, checkpoint));
+      else if (step === "ideate") await mergeStats(db, runId, await stepIdeate(db, run, deps.runner, checkpoint));
       await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
     }
     await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));

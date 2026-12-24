@@ -107,3 +107,48 @@ export const READER = {
   /** Abstract-only analyses get a smaller output budget. */
   abstractMaxTokens: 4_000,
 } as const;
+
+/** Gap Synthesizer settings (spec §5.2: Opus, gap clusters with status vs. the user's gaps). */
+export const SYNTHESIZER = {
+  agent: "gap-synthesizer",
+  model: MODEL_ROLES.gapSynthesizer,
+  effort: "medium",
+  /** Output budget including adaptive thinking (clusters with evidence ≈ 3–4K tokens of JSON). */
+  maxTokens: 8_000,
+  /** Library papers (with an analysis, same theme) added to the run's top papers. */
+  maxLibraryPapers: 10,
+  /** Findings and limitations per paper passed to the Synthesizer. */
+  itemsPerPaper: 8,
+} as const;
+
+/** Idea Generator settings (spec §5.2, §6.3). */
+export const IDEATOR = {
+  agent: "idea-generator",
+  /** Fixture name of the revision call (same model and prompt family). */
+  reviseAgent: "idea-reviser",
+  model: MODEL_ROLES.ideaGenerator,
+  effort: "high",
+  /** Ideas per theme per run. */
+  ideasPerTheme: 3,
+  /**
+   * Output ceiling for 3 full Idea Cards (≈ 7K tokens of JSON) plus high-effort thinking. Only
+   * tokens produced are billed; 14K was too low in the first live check (answer cut off).
+   */
+  maxTokens: 24_000,
+  /** JCR journals offered as target venues (most frequent in the run, best quartile first). */
+  maxJournals: 15,
+  /** Recent liked / disliked ideas shown as examples. */
+  feedbackExamples: 6,
+} as const;
+
+/** Contrarian settings (spec §5.2: attacks and verdict per idea, up to 3 rounds). */
+export const CONTRARIAN = {
+  agent: "contrarian",
+  model: MODEL_ROLES.contrarian,
+  effort: "high",
+  /** Output ceiling: attacks, verdicts and scores for 3 ideas plus high-effort thinking. */
+  maxTokens: 12_000,
+  /** Review rounds; an idea still marked "revise" after the last round is rejected. */
+  maxRounds: 3,
+} as const;
+

@@ -22,6 +22,8 @@ const STEP_LABEL: Record<RunSnapshot["step"], string> = {
   rank: "Ranking",
   fetch: "Getting full texts",
   read: "Reading the top papers",
+  synthesize: "Finding gaps across the papers",
+  ideate: "Writing ideas and reviewing them",
   done: "Done",
 };
 

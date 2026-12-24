@@ -62,6 +62,17 @@ function billedModel(requested: ModelId, answered: string | undefined): ModelId 
   return answered && answered in MODEL_PRICING ? (answered as ModelId) : requested;
 }
 
+/**
+ * The structured-output format for a schema, without the SDK helper's `parse` function. With
+ * `parse`, the streaming helper parses the answer inside `finalMessage()` and throws on a
+ * truncated answer before its usage is recorded and its `stop_reason` checked; Sherlock
+ * validates the answer itself (`parseAnswer`) after both.
+ */
+export function jsonSchemaFormat<T>(schema: StructuredCall<T>["schema"]): { type: "json_schema"; schema: Record<string, unknown> } {
+  const f = zodOutputFormat(schema as Parameters<typeof zodOutputFormat>[0]);
+  return { type: f.type, schema: f.schema };
+}
+
 /** Validate a structured-output answer: JSON text against the call's schema. Returns null if it doesn't match. */
 function parseAnswer<T>(text: string, schema: StructuredCall<T>["schema"]): T | null {
   try {
@@ -100,7 +111,7 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
             ? [{ type: "text" as const, text: call.system, cache_control: { type: "ephemeral" as const } }]
             : call.system,
           messages: [{ role: "user" as const, content: call.user }],
-          output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
+          output_config: { effort: call.effort, format: jsonSchemaFormat(call.schema) },
           ...fallback,
         };
         const response = call.stream

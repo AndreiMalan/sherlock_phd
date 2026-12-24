@@ -91,6 +91,11 @@ describe("createClaudeRunner", () => {
     expect(streamed).toHaveLength(1);
     expect(streamed[0]).toMatchObject({ max_tokens: 32_000 });
     expect(calls).toHaveLength(1); // the fake's finalMessage reuses create, so usage is still recorded once
+    // No SDK `parse` function in the format: with it, the real stream helper would parse (and throw
+    // on a truncated answer) inside finalMessage(), before usage is recorded and stop_reason checked.
+    const format = (streamed[0].output_config as { format: Record<string, unknown> }).format;
+    expect(format).not.toHaveProperty("parse");
+    expect(Object.keys(format).sort()).toEqual(["schema", "type"]);
     const err = await createClaudeRunner(db, client).run(call({ maxTokens: 32_000 })).catch((e) => e);
     expect(err.reason).toBe("too_many_tokens");
   });

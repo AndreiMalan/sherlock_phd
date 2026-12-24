@@ -228,6 +228,47 @@ export const analyses = pgTable("analyses", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Gap clusters a run's Gap Synthesizer found for one theme (spec §5 step 8). */
+export const gaps = pgTable(
+  "gaps",
+  {
+    id: serial("id").primaryKey(),
+    runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    theme: text("theme").notNull(),
+    /** Order the Synthesizer gave (its C1, C2, … refs). */
+    position: integer("position").notNull(),
+    data: jsonb("data").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("gaps_run_idx").on(t.runId, t.theme)],
+);
+
+/** Idea Cards and their contrarian review state (spec §5 step 9, §6.3). */
+export const ideas = pgTable(
+  "ideas",
+  {
+    id: serial("id").primaryKey(),
+    runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    theme: text("theme").notNull(),
+    /** Order the Idea Generator gave (its I1, I2, … refs). */
+    position: integer("position").notNull(),
+    /** draft (under review) | survived | rejected */
+    status: text("status").notNull(),
+    /** Contrarian rounds done so far. */
+    round: integer("round").notNull().default(0),
+    /** What a draft waits for: review (Contrarian) or revise (Idea Generator); null when final. */
+    pending: text("pending"),
+    /** 0–100 from the last review's sub-scores; null until reviewed. */
+    score: real("score"),
+    data: jsonb("data").notNull(),
+    /** 1 = 👍, -1 = 👎, 0 = none. */
+    vote: smallint("vote").notNull().default(0),
+    savedAt: timestamp("saved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ideas_run_idx").on(t.runId, t.theme), index("ideas_score_idx").on(t.status, t.score)],
+);
+
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
 /** Select type for journals. */

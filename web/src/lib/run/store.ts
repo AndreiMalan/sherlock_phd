@@ -4,6 +4,7 @@ import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runs } from "@/lib/db/schema";
 import type { JournalQuality } from "@/lib/jcr/lookup";
+import type { ThemeProfile } from "@/lib/profile/schema";
 import type { RunStats, RunStatus, RunStep } from "./orchestrator";
 import type { ScoreBreakdown } from "./scoring";
 import type { FoundPaper } from "./types";
@@ -76,6 +77,12 @@ function toView(r: typeof runs.$inferSelect): RunView {
 export async function getRun(db: Db, id: string): Promise<RunView | null> {
   const [row] = await db.select().from(runs).where(eq(runs.id, id));
   return row ? toView(row) : null;
+}
+
+/** The theme profiles a run was started with (its snapshot), or [] for an unknown run. */
+export async function runProfiles(db: Db, id: string): Promise<ThemeProfile[]> {
+  const [row] = await db.select({ profiles: runs.profiles }).from(runs).where(eq(runs.id, id));
+  return (row?.profiles as ThemeProfile[] | undefined) ?? [];
 }
 
 /** The most recent runs, newest first. */

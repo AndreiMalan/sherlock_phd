@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bibKey, toBibtex } from "./bibtex";
+import { bibEntries, bibKey, toBibtex } from "./bibtex";
 
 const paper = {
   doi: "10.1016/j.cities.2025.1", title: "Street view & housing: 50% {better} prices", year: 2025, venue: "Cities",
@@ -34,5 +34,13 @@ describe("BibTeX", () => {
     expect(misc).toMatch(/^@misc\{/);
     expect(misc).toContain("url = {https://repo.org/x.pdf}");
     expect(misc).not.toContain("year");
+  });
+});
+
+describe("bibEntries", () => {
+  it("makes repeated keys unique", () => {
+    const entries = bibEntries([paper, paper, { ...paper, title: "Other title" }]);
+    expect(entries.map((e) => e.key)).toEqual(["lopez2025street", "lopez2025streeta", "lopez2025other"]);
+    expect(entries[1].bibtex.startsWith("@article{lopez2025streeta,")).toBe(true);
   });
 });

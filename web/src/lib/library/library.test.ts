@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
-import { sampleReaderAnswer } from "@/lib/agents/test-answers";
+import { fixtureAnswer, sampleReaderAnswer } from "@/lib/agents/test-answers";
 import { createDb, type Db } from "@/lib/db/client";
 import { saveBaseProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
@@ -23,7 +23,7 @@ const source: Source = { id: "openalex", search: async () => [1, 2, 3].map(cand)
 const runner: AgentRunner = {
   mode: "fixture",
   async run<T>(call: StructuredCall<T>) {
-    if (call.agent === "reader") return sampleReaderAnswer() as T;
+    if (call.agent !== "screener") return (call.agent === "reader" ? sampleReaderAnswer() : fixtureAnswer(call.agent)) as T;
     const n = [...call.user.matchAll(/<title>/g)].length;
     return { ratings: Array.from({ length: n }, (_, k) => ({ ref: `P${k + 1}`, relevance: 30, reason: "fits" })) } as T;
   },

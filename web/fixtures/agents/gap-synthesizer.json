@@ -1,0 +1,42 @@
+{
+  "clusters": [
+    {
+      "title": "Seasonal bias in street-level imagery (sample)",
+      "description": "SAMPLE. Most studies use summer imagery only; the effect of season on predictions is untested.",
+      "status": "open",
+      "statusReason": "SAMPLE. P1 states it as a limitation and no paper addresses it.",
+      "ownGapRef": "G1",
+      "evidence": [
+        {
+          "paper": "P1",
+          "point": "Image features explain much of the variance, but from one season only (sample).",
+          "quote": "image features explain a meaningful share of the variance"
+        },
+        {
+          "paper": "P2",
+          "point": "Transfer across cities is partial (sample).",
+          "quote": "this quote is not in any paper text at all"
+        },
+        {
+          "paper": "P99",
+          "point": "Unknown paper (dropped).",
+          "quote": null
+        }
+      ]
+    },
+    {
+      "title": "Transfer across cities (sample)",
+      "description": "SAMPLE. Models trained in one city lose accuracy in others.",
+      "status": "being_closed",
+      "statusReason": "SAMPLE. P2 starts to test transfer.",
+      "ownGapRef": null,
+      "evidence": [
+        {
+          "paper": "P2",
+          "point": "Results transfer only partly across cities (sample).",
+          "quote": "results transfer only partly across cities"
+        }
+      ]
+    }
+  ]
+}
