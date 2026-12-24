@@ -3,7 +3,7 @@ import { resolveDataPath, type Env } from "@/lib/config/env";
 import type { Db } from "@/lib/db/client";
 import { activeSources, type InactiveSource } from "@/lib/sources/registry";
 import { advanceRun, type RunDeps, type RunStatus } from "./orchestrator";
-import type { FulltextDeps } from "./reading-steps";
+import { readArrivedPdfs, type FulltextDeps } from "./reading-steps";
 
 /** Host of the library proxy prefix, which must never be fetched automatically (spec C1). */
 export function proxyHost(prefix: string | undefined): string | null {
@@ -30,6 +30,20 @@ export function fulltextDepsFromEnv(env: Env): FulltextDeps {
 export function runDepsFromEnv(db: Db, env: Env): RunDeps & { inactive: InactiveSource[] } {
   const { sources, inactive } = activeSources(env);
   return { runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env) };
+}
+
+/**
+ * Re-read papers whose PDF just arrived (Scan folder, manual match), in the background; never
+ * throws. A budget stop or Claude error is logged without secrets and the papers keep their
+ * current analysis until the next scan or run.
+ */
+export async function readArrivedInBackground(db: Db, env: Env, paperIds: number[]): Promise<void> {
+  try {
+    const r = await readArrivedPdfs(db, getRunner(db, env), paperIds);
+    if (r.failed.length) console.error(`[read] ${r.failed.length} paper(s) could not be analysed`);
+  } catch (e) {
+    console.error("[read] stopped:", e instanceof Error ? e.message : "unknown error");
+  }
 }
 
 /**

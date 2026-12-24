@@ -15,11 +15,18 @@ export const TABS = [
 
 /** Apple-style segmented navigation; highlights the active section. */
 export function TopTabs() {
-  const pathname = usePathname();
+  return <TabsNav pathname={usePathname()} />;
+}
+
+/**
+ * The tabs for a given path (null highlights none). Rendered without a path as the Suspense
+ * fallback while a page with a dynamic segment (e.g. /papers/[id]) resolves its URL.
+ */
+export function TabsNav({ pathname }: { pathname: string | null }) {
   return (
     <nav aria-label="Sections" className="flex gap-0.5 overflow-x-auto rounded-[10px] bg-soft p-[3px] text-[13.5px]">
       {TABS.map((t) => {
-        const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
+        const active = pathname !== null && (t.href === "/" ? pathname === "/" : pathname.startsWith(t.href));
         return (
           <Link
             key={t.href}

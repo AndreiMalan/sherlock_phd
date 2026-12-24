@@ -65,3 +65,38 @@ test("save a paper to the Library, add a note, and remove it", async ({ page }) 
   await page.reload();
   await expect(page.getByText("Nothing saved yet.")).toBeVisible();
 });
+
+test("open a paper's analysis, get its BibTeX, and match a downloaded PDF", async ({ page }) => {
+  await page.goto("/papers");
+  const first = page.getByRole("region", { name: "Top papers" }).getByRole("article").first();
+  await expect(first.getByText("Abstract only · lower confidence")).toBeVisible(); // fixture mode: no downloads
+  const title = (await first.getByRole("heading").textContent())!.trim();
+  await first.getByRole("link", { name: title }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  for (const section of ["Summary", "Why it matters for you", "Study at a glance", "Key findings", "Limitations & gaps", "How you could cite it"]) {
+    await expect(page.getByRole("heading", { name: section })).toBeVisible();
+  }
+  await expect(page.getByText(/Abstract only · lower confidence\. Add the PDF/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Publisher page" })).toHaveAttribute("href", /^https:\/\/doi\.org\//);
+  const bib = await page.request.get((await page.getByRole("link", { name: "Download BibTeX" }).getAttribute("href"))!);
+  expect(bib.headers()["content-disposition"]).toMatch(/attachment; filename=".+\.bib"/);
+  expect(await bib.text()).toMatch(/^@(article|inproceedings|misc)\{/);
+
+  await page.goto("/library");
+  const pdfs = page.getByRole("region", { name: "Your PDFs" });
+  await expect(pdfs.getByText("Unmatched PDFs (1)")).toBeVisible();
+  await expect(pdfs.getByText("download (3).pdf")).toBeVisible();
+  await pdfs.getByLabel("Paper for this PDF").selectOption({ index: 1 });
+  await pdfs.getByRole("button", { name: "Match" }).click();
+  await expect(pdfs.getByText("Matched. The paper will be read from its full text.")).toBeVisible();
+
+  await page.goto("/papers?ft=1");
+  const withText = page.getByRole("region", { name: "Top papers" }).getByRole("article");
+  await expect(withText).toHaveCount(1);
+  await expect(withText.getByText(/Read from full text|Full text, not read yet/)).toBeVisible();
+  await expect(withText.getByRole("link", { name: "Open PDF" })).toHaveAttribute("href", /\/api\/papers\/\d+\/pdf$/);
+  const pdf = await page.request.get((await withText.getByRole("link", { name: "Open PDF" }).getAttribute("href"))!);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+});

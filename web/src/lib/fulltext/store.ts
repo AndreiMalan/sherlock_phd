@@ -30,6 +30,15 @@ export async function getFulltext(db: Db, paperId: number): Promise<Fulltext | n
   return r ? { paperId: r.paperId, source: r.source as FulltextSource, path: r.path, sha256: r.sha256, pages: r.pages as string[], pageCount: r.pageCount, chars: r.chars } : null;
 }
 
+/** A paper's full-text file (without the page text), or null: for the PDF link and status chips. */
+export async function fulltextFile(db: Db, paperId: number): Promise<{ source: FulltextSource; path: string; pageCount: number } | null> {
+  const [r] = await db
+    .select({ source: fulltexts.source, path: fulltexts.path, pageCount: fulltexts.pageCount })
+    .from(fulltexts)
+    .where(eq(fulltexts.paperId, paperId));
+  return r ? { source: r.source as FulltextSource, path: r.path, pageCount: r.pageCount } : null;
+}
+
 /** Which of these papers have full text, and from where. */
 export async function fulltextSources(db: Db, paperIds: number[]): Promise<Map<number, FulltextSource>> {
   if (!paperIds.length) return new Map();

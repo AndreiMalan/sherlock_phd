@@ -87,7 +87,8 @@ export async function fetchOpenAccess(
       continue;
     }
     const sha = sha256(got.bytes);
-    const dir = path.resolve(opts.storeDir ?? FULLTEXT_LIMITS.storeDir);
+    // Downloaded PDFs are runtime data, not app code: keep them out of the bundler trace.
+    const dir = path.resolve(/*turbopackIgnore: true*/ opts.storeDir ?? FULLTEXT_LIMITS.storeDir);
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${sha}.pdf`);
     fs.writeFileSync(file, got.bytes);

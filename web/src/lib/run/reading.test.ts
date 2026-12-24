@@ -7,7 +7,7 @@ import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
 import { sampleReaderAnswer } from "@/lib/agents/test-answers";
 import { createDb, type Db } from "@/lib/db/client";
 import { scanFolder } from "@/lib/fulltext/scan";
-import { getFulltext } from "@/lib/fulltext/store";
+import { fulltextFile, getFulltext } from "@/lib/fulltext/store";
 import { saveBaseProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { getAnalysis } from "@/lib/reader/store";
@@ -15,7 +15,7 @@ import { makePdf } from "@/lib/seeds/test-pdf";
 import type { Candidate, Source } from "@/lib/sources/types";
 import { advanceRun, createRun } from "./orchestrator";
 import { readArrivedPdfs, type FulltextDeps } from "./reading-steps";
-import { getRun, runPaperList } from "./store";
+import { getRun, latestRanking, runPaperList } from "./store";
 
 const profile: ThemeProfile = {
   theme: "urbanism", summary: "s",
@@ -83,6 +83,11 @@ describe("fetch and read steps", () => {
     const top = (await runPaperList(db, id)).slice(0, 3);
     expect(top.map((p) => p.note)).toEqual([null, null, "No full text: no open-access PDF."]);
     expect((await getFulltext(db, top[1].paperId))!.source).toBe("oa");
+    expect(await fulltextFile(db, top[0].paperId)).toEqual({ source: "folder", path: path.join(folder, "mine.pdf"), pageCount: 2 });
+    expect(await fulltextFile(db, top[2].paperId)).toBeNull();
+    // The detail page finds each paper's ranking in its latest run, or in a given run.
+    expect(await latestRanking(db, top[0].paperId)).toMatchObject({ rank: 1, runId: id, topN: 3, theme: "urbanism" });
+    expect(await latestRanking(db, top[0].paperId, "00000000-0000-0000-0000-000000000000")).toBeNull();
     const a = (await getAnalysis(db, top[0].paperId))!;
     expect(a.basis).toBe("fulltext");
     expect(a.analysis.matchedGaps).toEqual(["Seasonal bias"]);
