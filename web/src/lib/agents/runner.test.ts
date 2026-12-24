@@ -58,8 +58,8 @@ beforeEach(async () => {
 
 describe("estimateCallUsd", () => {
   it("counts input from characters and the full output budget", () => {
-    // 3.5M chars ≈ 1M tokens at $4 + 100K output at $20/M = $4 + $2
-    expect(estimateCallUsd("claude-opus-5-5", 3_500_000, 100_000)).toBeCloseTo(6, 5);
+    // 2.8M chars ≈ 1M tokens at $4 + 100K output at $20/M = $4 + $2
+    expect(estimateCallUsd("claude-opus-5-5", 2_800_000, 100_000)).toBeCloseTo(6, 5);
   });
 });
 

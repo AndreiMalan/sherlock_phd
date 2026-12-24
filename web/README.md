@@ -52,7 +52,7 @@ The import can also be run without the app: `npx tsx scripts/import-jcr.ts`. Onl
 Agent mode (`SHERLOCK_AGENT_MODE` in `.env.local`):
 
 - `fixture`: replays sample output from `fixtures/agents/` with no call to Claude and no cost. The profile is labelled "Sample data".
-- `live` (default): calls Claude. It needs `ANTHROPIC_API_KEY` and is checked against your budget before every call. One profile build costs at most about $0.60.
+- `live` (default): calls Claude. It needs `ANTHROPIC_API_KEY` and is checked against your budget before every call. One profile build costs about $0.55 (first real build: $0.546; the estimate shown is at most about $0.65).
 
 From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts` shows the papers and the estimate; add `--yes` to build.
 

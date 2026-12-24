@@ -104,3 +104,9 @@ web/scripts/build-profiles.ts         CLI equivalent of the Rebuild button
 - **e2e isolation.** Playwright now runs its own server on port 3100 with a fresh `.data/e2e` database, fixture agents and a generated research folder, instead of reusing the dev server on port 3000.
 - **Open issue: intermittent Vitest failure on this machine.** "Failed to find the runner" / "reading 'config'" appears, even for a trivial test, in bursts right after files are written, then passes unchanged. In every case so far it cleared on the first run from `cd "d:/Sherlock/web"`, so the lower-case `d:` path is suspected but not proven.
 
+## Task 7: live run (2026-12-24)
+
+- One Opus 5.5 call took 100 s: 76,150 input + 12,079 output tokens, **$0.5462** (estimate shown beforehand: at most $0.58).
+- Urbanism: 17 groups, 205 terms, 8 own gaps (5 from the paper, 3 from GEBA), 25 grounded seed papers. Orchestration: 9 groups, 95 terms, 1 own gap, 1 seed paper (the GEBA paper).
+- Calibration: the user's papers average 2.9 characters per token, so `charsPerToken` 3.5 → 2.8. The new estimate for the same build is at most $0.64, which bounds the actual cost.
+

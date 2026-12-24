@@ -40,8 +40,11 @@ export const RUN_DEFAULTS = {
 
 /** Agent-call defaults. */
 export const AGENT_DEFAULTS = {
-  /** Rough characters per token for English research text, used for pre-call estimates. */
-  charsPerToken: 3.5,
+  /**
+   * Characters per token for pre-call estimates. Measured on the user's papers: 221K chars = 76K tokens
+   * (2.9/token); 2.8 keeps estimates conservative (was 3.5, which under-estimated input by ~20%).
+   */
+  charsPerToken: 2.8,
   /** Above this `max_tokens` the SDK requires streaming (10-minute non-streaming limit). */
   nonStreamingMaxTokens: 21_000,
   /** Extra attempts after an answer that doesn't match the schema (spec §9: one retry). */
