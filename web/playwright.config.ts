@@ -19,6 +19,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { PGLITE_DIR: ".data/e2e", SHERLOCK_AGENT_MODE: "fixture", SHERLOCK_ROOT: ".data/e2e-root", ANTHROPIC_API_KEY: "", OPENALEX_API_KEY: "", SEMANTIC_SCHOLAR_API_KEY: "" },
+    env: { PGLITE_DIR: ".data/e2e", SHERLOCK_AGENT_MODE: "fixture", SHERLOCK_ROOT: ".data/e2e-root", ANTHROPIC_API_KEY: "", OPENALEX_API_KEY: "", SEMANTIC_SCHOLAR_API_KEY: "", APP_PASSWORD: "", DATABASE_URL: "", SHERLOCK_HOSTED: "0" },
   },
 });

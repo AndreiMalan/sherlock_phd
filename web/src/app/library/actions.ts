@@ -2,9 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { loadEnv, resolveDataPath } from "@/lib/config/env";
+import { HOSTED_ONLY_LOCAL, isHosted, loadEnv, resolveDataPath } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";
 import { matchManually, scanFolder } from "@/lib/fulltext/scan";
+import { ingestUpload, UploadSchema, type UploadOutcome } from "@/lib/fulltext/upload";
 import { readArrivedInBackground } from "@/lib/run/worker";
 import { plural } from "@/lib/text";
 import { MAX_NOTE_CHARS, savePaper, setPaperNote, unsavePaper } from "@/lib/library/store";
@@ -42,6 +43,7 @@ export async function saveNoteAction(_prev: ActionResult | null, formData: FormD
 /** Scan Full_text_articles for new PDFs; matched ones are (re-)read in the background. */
 export async function scanFolderAction(): Promise<ActionResult> {
   const env = loadEnv();
+  if (isHosted(env)) return { ok: false, message: HOSTED_ONLY_LOCAL };
   const db = await getDb();
   const r = await scanFolder(db, resolveDataPath(env, env.FULLTEXT_DIR));
   if (r.matched.length) after(() => readArrivedInBackground(db, env, r.matched));
@@ -71,4 +73,33 @@ export async function matchPdfAction(_prev: ActionResult | null, formData: FormD
     revalidatePath("/papers");
   }
   return r;
+}
+
+/** Result of one "Add PDFs" file. */
+export type UploadResult = { ok: boolean; outcome: UploadOutcome["status"]; message: string };
+
+/** Message per upload outcome. */
+const UPLOAD_MESSAGE: Record<Exclude<UploadOutcome["status"], "problem">, string> = {
+  matched: "Matched. The paper will be read from its full text.",
+  known: "Already in Sherlock.",
+  unmatched: "No paper matched. Pick it below.",
+};
+
+/**
+ * "Add PDFs": store one PDF's text (extracted in the browser; the file itself is never sent).
+ * A matched paper is re-read in the background, as after a folder scan.
+ */
+export async function uploadPdfTextAction(input: unknown): Promise<UploadResult> {
+  const parsed = UploadSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, outcome: "problem", message: "This file could not be read." };
+  const env = loadEnv();
+  const db = await getDb();
+  const r = await ingestUpload(db, parsed.data);
+  if (r.status === "problem") return { ok: false, outcome: r.status, message: `This PDF can't be used: ${r.message}.` };
+  if (r.status === "matched") {
+    after(() => readArrivedInBackground(db, env, [r.paperId]));
+    revalidatePath("/library");
+    revalidatePath("/papers");
+  }
+  return { ok: r.status !== "unmatched", outcome: r.status, message: UPLOAD_MESSAGE[r.status] };
 }

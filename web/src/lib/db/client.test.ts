@@ -1,3 +1,4 @@
+import type { PGlite } from "@electric-sql/pglite";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
@@ -23,16 +24,16 @@ describe("getDb / closeDb", () => {
   it("returns one shared, migrated database per process", async () => {
     const [a, b] = await Promise.all([getDb(), getDb()]);
     expect(a).toBe(b);
-    const res = await a.$client.query<{ n: number }>("select count(*)::int as n from settings");
+    const res = await (a.$client as PGlite).query<{ n: number }>("select count(*)::int as n from settings");
     expect(res.rows[0].n).toBe(0);
   });
 
   it("persists data across close and reopen", async () => {
     const db = await getDb();
-    await db.$client.exec(`insert into settings (key, value) values ('k', '"v"')`);
+    await (db.$client as PGlite).exec(`insert into settings (key, value) values ('k', '"v"')`);
     await closeDb();
     const reopened = await getDb();
-    const res = await reopened.$client.query<{ value: string }>("select value from settings where key = 'k'");
+    const res = await (reopened.$client as PGlite).query<{ value: string }>("select value from settings where key = 'k'");
     expect(res.rows[0].value).toBe("v");
   });
 
