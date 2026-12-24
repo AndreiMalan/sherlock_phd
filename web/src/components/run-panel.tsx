@@ -20,6 +20,8 @@ const STEP_LABEL: Record<RunSnapshot["step"], string> = {
   select: "Merging duplicates and checking journals",
   screen: "Screening abstracts against your profile",
   rank: "Ranking",
+  fetch: "Getting full texts",
+  read: "Reading the top papers",
   done: "Done",
 };
 

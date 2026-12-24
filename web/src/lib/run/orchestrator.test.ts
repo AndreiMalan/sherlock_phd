@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { BudgetExceededError } from "@/lib/agents/errors";
+import { sampleReaderAnswer } from "@/lib/agents/test-answers";
 import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
 import { createDb, type Db } from "@/lib/db/client";
 import { journals, runs } from "@/lib/db/schema";
@@ -54,11 +55,18 @@ function source(id: SourceId, results: () => Candidate[], fail = false): Source 
   return s;
 }
 
-/** A Screener stand-in: rates "number N" as N (capped at 45). `hook` runs before each call. */
-function runner(hook?: (n: number) => void): AgentRunner & { calls: number } {
+/**
+ * A Screener stand-in: rates "number N" as N (capped at 45); `calls` counts Screener calls and
+ * `reads` Reader calls (answered with the sample analysis). `hook` runs before each Screener call.
+ */
+function runner(hook?: (n: number) => void): AgentRunner & { calls: number; reads: number } {
   const r = {
-    mode: "live" as const, calls: 0,
+    mode: "live" as const, calls: 0, reads: 0,
     async run<T>(call: StructuredCall<T>): Promise<T> {
+      if (call.agent === "reader") {
+        r.reads++;
+        return sampleReaderAnswer() as T;
+      }
       r.calls++;
       hook?.(r.calls);
       const titles = [...call.user.matchAll(/<title>(.*?)<\/title>/g)].map((m) => m[1]);
@@ -117,8 +125,11 @@ describe("a full run", () => {
     const est = await estimateRun(db, input, 1);
     expect(est.queries).toBe(1);
     expect(est.openAlexUsd).toBeCloseTo(0.001, 6);
-    expect(est.claudeUsd).toBeGreaterThan(0);
-    expect(est.claudeUsd).toBeLessThan(0.5);
+    expect(est.screenUsd).toBeGreaterThan(0);
+    expect(est.screenUsd).toBeLessThan(0.5);
+    expect(est.readUsd).toBeGreaterThan(est.screenUsd); // Opus reading the top 10 dominates
+    expect(est.readUsd).toBeLessThan(4);
+    expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd, 10);
 
     const oa = source("openalex", corpus);
     const deps = { sources: [oa], inactive: [], now };
@@ -192,7 +203,14 @@ describe("feedback in the Screener prompt", () => {
     const oa = source("openalex", () => corpus().slice(0, 2));
     const id = await createRun(db, input, { sources: [oa], inactive: [], now });
     let system = "";
-    const r: AgentRunner = { mode: "live", async run<T>(call: StructuredCall<T>) { system = call.system; return { ratings: [] } as T; } };
+    const r: AgentRunner = {
+      mode: "live",
+      async run<T>(call: StructuredCall<T>) {
+        if (call.agent === "reader") return sampleReaderAnswer() as T;
+        system = call.system;
+        return { ratings: [] } as T;
+      },
+    };
     expect(await advanceRun(db, id, { runner: r, sources: [oa], now })).toBe("done");
     expect(system).toContain("A paper I loved");
     expect((await getRun(db, id))!.stats.unrated).toBe(2); // the answer rated nothing

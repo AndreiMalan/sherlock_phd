@@ -165,6 +165,8 @@ export const runPapers = pgTable(
     score: jsonb("score"),
     total: real("total"),
     rank: integer("rank"),
+    /** Why a top-N paper has no full text, or why it could not be analysed (shown to the user). */
+    note: text("note"),
   },
   (t) => [primaryKey({ columns: [t.runId, t.paperId] }), index("run_papers_rank_idx").on(t.runId, t.rank)],
 );

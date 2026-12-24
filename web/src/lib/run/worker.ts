@@ -1,13 +1,35 @@
 import { getRunner } from "@/lib/agents/runner";
-import type { Env } from "@/lib/config/env";
+import { resolveDataPath, type Env } from "@/lib/config/env";
 import type { Db } from "@/lib/db/client";
 import { activeSources, type InactiveSource } from "@/lib/sources/registry";
 import { advanceRun, type RunDeps, type RunStatus } from "./orchestrator";
+import type { FulltextDeps } from "./reading-steps";
 
-/** Real dependencies for a run: the configured Claude runner and search sources. */
+/** Host of the library proxy prefix, which must never be fetched automatically (spec C1). */
+export function proxyHost(prefix: string | undefined): string | null {
+  if (!prefix) return null;
+  try {
+    return new URL(prefix).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/** How full text is obtained in this environment: the folder scan always; downloads only in live mode. */
+export function fulltextDepsFromEnv(env: Env): FulltextDeps {
+  const blocked = proxyHost(env.LIBRARY_PROXY_PREFIX);
+  return {
+    folder: resolveDataPath(env, env.FULLTEXT_DIR),
+    download: env.SHERLOCK_AGENT_MODE === "live",
+    unpaywallEmail: env.UNPAYWALL_EMAIL,
+    blockedHosts: blocked ? [blocked] : [],
+  };
+}
+
+/** Real dependencies for a run: the configured Claude runner, search sources and full-text access. */
 export function runDepsFromEnv(db: Db, env: Env): RunDeps & { inactive: InactiveSource[] } {
   const { sources, inactive } = activeSources(env);
-  return { runner: getRunner(db, env), sources, inactive };
+  return { runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env) };
 }
 
 /**

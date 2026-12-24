@@ -29,7 +29,7 @@ async function SavedPapers() {
           <PaperCard
             p={{
               paperId: s.paperId, paper: s.paper, theme: s.snapshot.theme ?? "urbanism", rank: null, total: s.snapshot.total,
-              score: s.snapshot.score, relevance: s.snapshot.relevance, reason: s.snapshot.reason, journal: s.snapshot.journal, setAsideReason: null,
+              score: s.snapshot.score, relevance: s.snapshot.relevance, reason: s.snapshot.reason, journal: s.snapshot.journal, setAsideReason: null, note: null,
             }}
             vote={0}
             showVotes={false}

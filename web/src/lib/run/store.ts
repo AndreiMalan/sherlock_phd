@@ -58,6 +58,8 @@ export type RankedPaper = {
   reason: string | null;
   journal: JournalQuality | null;
   setAsideReason: string | null;
+  /** Why a top paper has no full text or could not be analysed (set by the fetch and read steps). */
+  note: string | null;
 };
 
 /** Map a runs row to the view type. */
@@ -93,7 +95,7 @@ export async function runPaperList(db: Db, runId: string, opts: { setAside?: boo
   return rows.map(({ rp, data }) => ({
     paperId: rp.paperId, paper: data as RankedPaper["paper"], theme: rp.theme as ThemeId, rank: rp.rank, total: rp.total,
     score: rp.score as ScoreBreakdown | null, relevance: rp.relevance, reason: rp.reason, journal: rp.journal as JournalQuality | null,
-    setAsideReason: rp.setAsideReason,
+    setAsideReason: rp.setAsideReason, note: rp.note,
   }));
 }
 
