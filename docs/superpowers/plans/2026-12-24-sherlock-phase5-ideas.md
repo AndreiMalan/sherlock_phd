@@ -47,4 +47,16 @@ UI: /gaps  /ideas  /ideas/[id]  /api/ideas/[id]/latex  /api/library/bibtex
 6. e2e (fixture), live check, Review, QA, Retro, merge.
 
 ## Deviations
-(recorded during implementation)
+- **Saved ideas use `ideas.saved_at`**, not `library_items` (one table holds the idea and its state; the Library reads both).
+- **Ideation context is rebuilt, not snapshotted:** run top N of the theme + papers cited in gap evidence + JCR journals of the run's ranked papers, all fixed after synthesis, so refs (P, J, C) are identical on resume.
+- **Thesis chapter** is a free-text `thesisFit` the Idea Generator infers from the profile (the profile has no chapter list); can become a Settings field later.
+- **"Connected to" library papers** comes from synthesis including the user's analysed Library papers of the theme (up to 10).
+- **Runner fix (found in the live check):** the SDK zod helper's `parse` made `finalMessage()` throw on a truncated answer before usage was recorded; the format is now sent as a plain JSON schema and validated by Sherlock after recording. One truncated generator call (≤ $0.28) went unrecorded before the fix.
+- **Output ceilings raised** after the live check: Idea Generator 24K, Contrarian 12K (billed only as used); worst-case estimate ≈ $2.8 per theme.
+- **Agent failures in synthesis/ideation are noted per theme** (`ideaProblems` in run stats) and unfinished drafts are rejected with the reason; budget stops still pause the run.
+- **Live check** (2026-12-24, urbanism, 1 analysed paper): 4 gap clusters mapped to the user's own gaps; 3 ideas, all survived after 2–3 rounds (scores 66–71), Q1 venues from JCR; $0.83 for ideation.
+
+## Review, QA, Retro
+- **Review:** first pass 7.5/10 (REVISE): an idea-agent failure paused the whole run instead of flagging (spec §9); unscored rejected ideas sorted first (NULLS FIRST); truncated streamed answers unrecorded. All fixed with tests → 9/10 APPROVED.
+- **QA:** PASS. 249 unit tests (97.5% lines overall; ideas modules 89–100%), 7 Playwright tests (Gaps, Ideas, Idea Card, LaTeX download, save idea, Library export, rejected filter), lint and build clean.
+- **Retro.** Built: runs now end with verified gap clusters and contrarian-reviewed Idea Cards, browsable in Gaps/Ideas with LaTeX and BibTeX exports. Went well: persisting every agent result made resume exact (tested with a budget stop mid-review); refs validated in code kept venues inside the JCR list. Rework: shell heredocs again mangled backslashes in tests (use Write); first live call hit the output ceiling and exposed the SDK parse/usage bug. Decision: batch all of a theme's ideas into one Contrarian call per round (cheaper, comparative). Pipeline improvement: run one small live call per new agent before writing the UI, to calibrate output ceilings early.

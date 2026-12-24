@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { gaps, ideas, runs } from "@/lib/db/schema";
@@ -83,7 +83,7 @@ export async function listIdeas(db: Db, status: "survived" | "rejected", limit: 
     .from(ideas)
     .innerJoin(runs, eq(runs.id, ideas.runId))
     .where(eq(ideas.status, status))
-    .orderBy(desc(ideas.score), desc(runs.createdAt), asc(ideas.position))
+    .orderBy(sql`${ideas.score} desc nulls last`, desc(runs.createdAt), asc(ideas.position)) // unscored ideas last
     .limit(limit);
   return rows.map((r) => ({ ...toIdea(r.idea), runDate: r.runDate }));
 }

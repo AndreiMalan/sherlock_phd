@@ -1,3 +1,4 @@
+import { AgentError } from "@/lib/agents/errors";
 import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
 import { CONTRARIAN, IDEATOR, SYNTHESIZER } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
@@ -18,7 +19,11 @@ type Checkpoint = (progress?: { done: number; total: number }) => Promise<void>;
 type RunInfo = { id: string; topN: number; profiles: unknown };
 
 /** Counts for the run report. */
-export type IdeaStats = { gapClusters?: number; ideasSurvived?: number; ideasRejected?: number; themesWithoutPapers?: ThemeId[] };
+export type IdeaStats = {
+  gapClusters?: number; ideasSurvived?: number; ideasRejected?: number; themesWithoutPapers?: ThemeId[];
+  /** Agent failures (truncated, refused or malformed answers), per theme: the run continues (spec §9). */
+  ideaProblems?: string[];
+};
 
 /** Rough prompt sizes for the pre-run estimate (characters). */
 const ESTIMATE_CHARS = { system: 6_000, perPaper: 3_000, perIdea: 6_000 } as const;
@@ -73,8 +78,13 @@ export async function stepSynthesize(db: Db, run: RunInfo, runner: AgentRunner, 
       stats.themesWithoutPapers!.push(profile.theme);
       continue;
     }
-    const clusters = await synthesizeGaps(runner, profile, list, await paperTexts(db, list), { runId: run.id });
-    stats.gapClusters! += (await saveGaps(db, run.id, profile.theme, clusters)).length;
+    try {
+      const clusters = await synthesizeGaps(runner, profile, list, await paperTexts(db, list), { runId: run.id });
+      stats.gapClusters! += (await saveGaps(db, run.id, profile.theme, clusters)).length;
+    } catch (e) {
+      if (!(e instanceof AgentError)) throw e; // budget stops pause the run
+      stats.ideaProblems = [...(stats.ideaProblems ?? []), `${profile.theme}: gap synthesis failed (${e.message})`];
+    }
   }
   return stats;
 }
@@ -100,60 +110,75 @@ async function ideationContext(db: Db, run: RunInfo, profile: ThemeProfile): Pro
  */
 export async function stepIdeate(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint): Promise<IdeaStats> {
   const stats: IdeaStats = { ideasSurvived: 0, ideasRejected: 0 };
-  const opts = { runId: run.id };
   for (const profile of profilesOf(run)) {
-    const ctx = await ideationContext(db, run, profile);
-    if (!ctx) continue;
-    let list = await ideasFor(db, run.id, profile.theme);
-    if (!list.length) {
-      await checkpoint();
-      const drafts = await generateIdeas(runner, ctx, opts);
-      list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []) })));
-    }
-    for (;;) {
-      const toReview = list.filter((i) => i.status === "draft" && i.pending === "review");
-      if (toReview.length) {
-        await checkpoint();
-        const out = await reviewIdeas(runner, ctx, toReview, opts);
-        for (const idea of toReview) {
-          const r = out.reviews.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
-          const round = idea.round + 1;
-          if (!r) {
-            const card = { ...idea.data.card, rejectedReason: "The Contrarian returned no verdict for this idea." };
-            await updateIdea(db, idea.id, { status: "rejected", pending: null, round, data: { ...idea.data, card } });
-            continue;
-          }
-          const entry: ReviewRound = { round, attacks: r.attacks.map((a) => ({ ...a, rebuttal: null })), verdict: r.verdict, reason: r.reason, scores: r.scores };
-          const review = [...idea.data.card.review, entry];
-          const lastRound = round >= CONTRARIAN.maxRounds;
-          const status = r.verdict === "survives" ? "survived" : r.verdict === "reject" || lastRound ? "rejected" : "draft";
-          const rejectedReason = status !== "rejected" ? null : r.verdict === "reject" ? r.reason : `Still unresolved after ${CONTRARIAN.maxRounds} contrarian rounds: ${r.reason}`;
-          await updateIdea(db, idea.id, {
-            status, round, pending: status === "draft" ? "revise" : null, score: ideaScore(r.scores),
-            data: { ...idea.data, card: { ...idea.data.card, review, rejectedReason } },
-          });
-        }
-        list = await ideasFor(db, run.id, profile.theme);
+    try {
+      await ideateTheme(db, run, runner, checkpoint, profile);
+    } catch (e) {
+      if (!(e instanceof AgentError)) throw e; // budget stops and Stop pause the run
+      stats.ideaProblems = [...(stats.ideaProblems ?? []), `${profile.theme}: idea review stopped (${e.message})`];
+      for (const idea of (await ideasFor(db, run.id, profile.theme)).filter((i) => i.status === "draft")) {
+        const card = { ...idea.data.card, rejectedReason: `The review could not finish: ${e.message}` };
+        await updateIdea(db, idea.id, { status: "rejected", pending: null, data: { ...idea.data, card } });
       }
-      const toRevise = list.filter((i) => i.status === "draft" && i.pending === "revise");
-      if (!toRevise.length) break;
-      await checkpoint();
-      const out = await reviseIdeas(runner, ctx, toRevise, opts);
-      for (const idea of toRevise) {
-        const r = out.revisions.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
-        if (!r) {
-          await updateIdea(db, idea.id, { pending: "review" }); // reviewed again unchanged; the round cap still ends the loop
-          continue;
-        }
-        const review = idea.data.card.review.map((round, k, all) =>
-          k === all.length - 1 ? { ...round, attacks: round.attacks.map((a, j) => ({ ...a, rebuttal: r.rebuttals[j] ?? null })) } : round,
-        );
-        await updateIdea(db, idea.id, { pending: "review", data: { draft: r.revised, card: toCard(r.revised, ctx, review) } });
-      }
-      list = await ideasFor(db, run.id, profile.theme);
     }
+    const list = await ideasFor(db, run.id, profile.theme);
     stats.ideasSurvived! += list.filter((i) => i.status === "survived").length;
     stats.ideasRejected! += list.filter((i) => i.status === "rejected").length;
   }
   return stats;
+}
+
+/** Generate, review and revise one theme's ideas, resuming from the stored state. */
+async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint, profile: ThemeProfile): Promise<void> {
+  const opts = { runId: run.id };
+  const ctx = await ideationContext(db, run, profile);
+  if (!ctx) return;
+  let list = await ideasFor(db, run.id, profile.theme);
+  if (!list.length) {
+    await checkpoint();
+    const drafts = await generateIdeas(runner, ctx, opts);
+    list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []) })));
+  }
+  for (;;) {
+    const toReview = list.filter((i) => i.status === "draft" && i.pending === "review");
+    if (toReview.length) {
+      await checkpoint();
+      const out = await reviewIdeas(runner, ctx, toReview, opts);
+      for (const idea of toReview) {
+        const r = out.reviews.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
+        const round = idea.round + 1;
+        if (!r) {
+          const card = { ...idea.data.card, rejectedReason: "The Contrarian returned no verdict for this idea." };
+          await updateIdea(db, idea.id, { status: "rejected", pending: null, round, data: { ...idea.data, card } });
+          continue;
+        }
+        const entry: ReviewRound = { round, attacks: r.attacks.map((a) => ({ ...a, rebuttal: null })), verdict: r.verdict, reason: r.reason, scores: r.scores };
+        const review = [...idea.data.card.review, entry];
+        const lastRound = round >= CONTRARIAN.maxRounds;
+        const status = r.verdict === "survives" ? "survived" : r.verdict === "reject" || lastRound ? "rejected" : "draft";
+        const rejectedReason = status !== "rejected" ? null : r.verdict === "reject" ? r.reason : `Still unresolved after ${CONTRARIAN.maxRounds} contrarian rounds: ${r.reason}`;
+        await updateIdea(db, idea.id, {
+          status, round, pending: status === "draft" ? "revise" : null, score: ideaScore(r.scores),
+          data: { ...idea.data, card: { ...idea.data.card, review, rejectedReason } },
+        });
+      }
+      list = await ideasFor(db, run.id, profile.theme);
+    }
+    const toRevise = list.filter((i) => i.status === "draft" && i.pending === "revise");
+    if (!toRevise.length) break;
+    await checkpoint();
+    const out = await reviseIdeas(runner, ctx, toRevise, opts);
+    for (const idea of toRevise) {
+      const r = out.revisions.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
+      if (!r) {
+        await updateIdea(db, idea.id, { pending: "review" }); // reviewed again unchanged; the round cap still ends the loop
+        continue;
+      }
+      const review = idea.data.card.review.map((round, k, all) =>
+        k === all.length - 1 ? { ...round, attacks: round.attacks.map((a, j) => ({ ...a, rebuttal: r.rebuttals[j] ?? null })) } : round,
+      );
+      await updateIdea(db, idea.id, { pending: "review", data: { draft: r.revised, card: toCard(r.revised, ctx, review) } });
+    }
+    list = await ideasFor(db, run.id, profile.theme);
+  }
 }

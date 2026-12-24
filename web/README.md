@@ -2,7 +2,7 @@
 
 Finds, ranks and reads the newest literature for two themes (computational urbanism; AI orchestration), then turns recurring gaps into article ideas. Design: [`docs/superpowers/specs/2026-12-24-sherlock-design.md`](../docs/superpowers/specs/2026-12-24-sherlock-design.md).
 
-Built so far (phases 1–4): Settings (keys, JCR, budget), research profiles, search runs with ranking, and full-text reading of the top papers. Gaps, ideas, Radar and the weekly digest arrive in phases 5–6.
+Built so far (phases 1–5): Settings (keys, JCR, budget), research profiles, search runs with ranking, full-text reading of the top papers, and gaps and article ideas with contrarian review. AI Radar and the weekly digest arrive in phase 6; deployment in phase 7.
 
 ## What Sherlock never does
 
@@ -70,6 +70,14 @@ From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts
 - **Papers** shows a chip per paper (*Read from full text* / *Abstract only*) and a **Full text** filter; each title opens the **Paper detail** page with Open PDF and BibTeX.
 - Cost: about $0.12 per paper read (live check: 2 papers for $0.24), so ~$1–1.50 for a top 10. The run estimate includes it.
 - CLI: `npx tsx --env-file=.env.local scripts/read-top.ts --count=2` reads the top K of the latest run.
+
+## Gaps and ideas (Phase 5)
+- After reading, each run **synthesises gaps** per theme across its analysed top papers and your analysed Library papers: clusters with a status (*open / being closed / closed*), the matching gap from your own papers, and evidence per paper. Quotes are checked against each paper's text and removed if not found.
+- It then **writes ideas** (3 per theme) and a **Contrarian** attacks each one: *survives*, *revise* (the idea is revised with a rebuttal per attack and reviewed again) or *reject*, for at most 3 rounds. Score = gap strength 30 + novelty 25 + feasibility 25 + profile fit 20. Target journals come only from JCR journals in the run.
+- **Gaps** tab: clusters with evidence and the ideas that answer them, plus your own gaps' status. **Ideas** tab: survivors by score; **Rejected** shows the others with the reason. An idea's page has the full card, the contrarian rounds, **☆ Save idea**, 👍/👎 (used for the next ideas) and **Draft outline (LaTeX)**: an elsarticle `.tex` with the outline, research questions and the closest work as embedded BibTeX.
+- **Library**: saved ideas, and **Export BibTeX** of all saved papers.
+- Cost: about $1 per theme (live check: 4 gaps and 3 ideas, all revised once or twice, $0.83 plus synthesis). With reading, a 10-paper Both run is roughly $3–3.5; the estimate shown before a run is an upper bound.
+- CLI: `npx tsx --env-file=.env.local scripts/ideate.ts --theme=urbanism` runs gaps and ideas for one theme of the latest run.
 
 ## Data locations
 

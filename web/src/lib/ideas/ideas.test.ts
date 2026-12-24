@@ -15,7 +15,7 @@ import type { SynthesizerOutput } from "./gap-schema";
 import type { IdeaDraft } from "./idea-schema";
 import { toCard, type IdeationContext } from "./ideator";
 import { ideaScore, ideaScoreParts } from "./score";
-import { gapsFor, ideasFor, listIdeas, ideaFeedback, setIdeaVote, setIdeaSaved, savedIdeas } from "./store";
+import { gapsFor, ideasFor, insertDraftIdeas, listIdeas, ideaFeedback, setIdeaVote, setIdeaSaved, savedIdeas, updateIdea } from "./store";
 import { verifyClusters, type PaperText } from "./synthesizer";
 
 const profile: ThemeProfile = {
@@ -185,6 +185,31 @@ describe("synthesize and ideate steps", () => {
     expect(await advanceRun(db, id, { runner: second, sources: [source] })).toBe("done");
     expect(second.calls).toEqual(["contrarian", "idea-reviser", "contrarian"]); // round 2 review onwards
     expect((await ideasFor(db, id, "urbanism")).map((i) => i.status)).toEqual(["survived", "rejected", "rejected"]);
+  });
+
+  it("flags a failed idea agent and finishes the run (spec §9)", async () => {
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    const base = runner();
+    let reviews = 0;
+    const flaky: AgentRunner = {
+      mode: "live",
+      async run<T>(call: StructuredCall<T>) {
+        if (call.agent === "contrarian" && ++reviews === 2) {
+          throw new (await import("@/lib/agents/errors")).AgentError("contrarian", "max_tokens", "The answer was cut off at 12000 tokens.");
+        }
+        return base.run(call);
+      },
+    };
+    expect(await advanceRun(db, id, { runner: flaky, sources: [source] })).toBe("done");
+    expect((await getRun(db, id))!.stats).toMatchObject({
+      ideasSurvived: 1, ideasRejected: 2, ideaProblems: ["urbanism: idea review stopped (The answer was cut off at 12000 tokens.)"],
+    });
+    const i3 = (await ideasFor(db, id, "urbanism"))[2];
+    expect([i3.status, i3.pending, i3.data.card.rejectedReason]).toEqual(["rejected", null, "The review could not finish: The answer was cut off at 12000 tokens."]);
+    // An idea rejected without a score (no verdict) is listed after the scored ones, not first.
+    const [unscored] = await insertDraftIdeas(db, id, "urbanism", [{ ...i3.data }]);
+    await updateIdea(db, unscored.id, { status: "rejected", pending: null, score: null });
+    expect((await listIdeas(db, "rejected", 10)).at(-1)!.id).toBe(unscored.id);
   });
 
   it("keeps votes and saves, and feeds liked / disliked titles back", async () => {
