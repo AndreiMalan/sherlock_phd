@@ -1,0 +1,27 @@
+# Sherlock Phase 3 (Sources, Screening, Ranking) Implementation Plan
+
+> **For agentic workers:** use superpowers:executing-plans. Every task is TDD: failing test → implement → pass → commit.
+
+**Goal:** a run turns a theme profile into a ranked, explained Top N of journal papers in the Papers tab.
+
+**Architecture:** a code-controlled, resumable step machine (plan → search → dedupe → enrich → screen → rank) started with Next `after()`. Each step's output is persisted, so a resumed run never repeats paid work. Sources are plug-ins; scoring is a pure function; the Screener is a budget-guarded Haiku structured-output call.
+
+Spec: §4 (sources), §5 (pipeline steps 1–5), §5.3 (feedback), §6.1 (score), §7 (Home, Papers), §8 (cost), §9 (errors), §10 (ranking validation).
+
+## Global constraints
+- All Phase 1–2 constraints apply (keys only in .env.local, no research files in git, JSDoc on exports, no hardcoded tunables, budget guard on every Claude call, commit trailer).
+- OpenAlex: `api_key` query parameter; search via `filter=title_and_abstract.search:` with AND/OR/NOT and quoted phrases; `per_page=100`; cursor paging; ~$0.001 per search call; free key gives $1/day; check `/rate-limit` (free) before a run.
+- Semantic Scholar: optional (`x-api-key` header), `/graph/v1/paper/search/bulk`; skipped without a key.
+- Run limits from `RUN_DEFAULTS` (N = 10, ≤ 300 candidates screened); new tunables live in `src/lib/config/run.ts`.
+- Score weights "Balanced": relevance 45, journal 25 (Q1 18 / Q2 13 / Q3 8 / Q4 3 + ≤ 4 AIS percentile + ≤ 3 preferred field), citations 15 (citations/year percentile), recency 15 (linear over the year range).
+- Network code is tested only against recorded fixtures (`web/fixtures/sources/*.json`); there are no live calls in tests.
+
+## Tasks
+1. **HTTP client + OpenAlex source.** `fetchJson` (timeout, retry with backoff on 429/5xx, Retry-After); `Candidate` type; `openAlexSource.search(query, filters)` mapping works → Candidate (abstract rebuilt from inverted index, ISSNs, citations, OA, type, retracted); `openAlexBudget()`.
+2. **Semantic Scholar source** (optional) + source registry (`activeSources(env)`, a reason for each inactive source).
+3. **Query planner** (profile → 20–40 boolean queries; exclusions as NOT; focus term ANDed) + **dedupe** (DOI / fuzzy title, merging fields) + **prefilter** (keyword hit score, ≤ 300).
+4. **Enrich + scoring** (JCR lookup by ISSN, citations/year percentile, recency, journal points; pure `scorePaper` with breakdown; preprint/non-journal exclusion).
+5. **Screener agent** (Haiku, batches of 20, relevance 0–45 + reason; 👍/👎 examples; fixture) + feedback table.
+6. **Orchestrator + run store** (tables runs, papers, run_papers, feedback; resumable steps; Stop; progress; report; budget pause).
+7. **UI**: Home run form with estimate + progress + Stop; Papers tab ranked list with breakdown, reasons, filters, 👍/👎. Playwright in fixture mode.
+8. **Ranking validation** (Article_selection relevant papers' rank percentile) + live run with the user's OpenAlex key.
