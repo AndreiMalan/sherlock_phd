@@ -43,6 +43,19 @@ Open http://localhost:3000. In **Settings → Journal data**, click **Import JCR
 
 The import can also be run without the app: `npx tsx scripts/import-jcr.ts`. Only one process can use the database at a time, so stop `npm run dev` first; otherwise you get an "already in use" message.
 
+## Research profile
+
+**Settings → Research profile** shows what Sherlock searches for in each theme: keyword groups, methods, datasets, exclusions, the gaps stated in your own papers, and the seed papers. Click × on a term to remove it, or type one to add it. Your edits are stored separately and re-applied after every rebuild, so a rebuild never undoes them.
+
+**Rebuild from my papers** reads your own papers (`Assignment_Andrei_Malan/`, the GEBA paper, the literature-review draft), `Article_selection.xlsx`, the `.bib` file and the `Literature_review/` folder. It first shows how many papers it found and the maximum cost; nothing is sent until you click **Build now**. Files whose names start with `useless_` or `old_` are skipped; a file named `IMP …` counts as marked relevant.
+
+Agent mode (`SHERLOCK_AGENT_MODE` in `.env.local`):
+
+- `fixture`: replays sample output from `fixtures/agents/` with no call to Claude and no cost. The profile is labelled "Sample data".
+- `live` (default): calls Claude. It needs `ANTHROPIC_API_KEY` and is checked against your budget before every call. One profile build costs at most about $0.60.
+
+From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts` shows the papers and the estimate; add `--yes` to build.
+
 ## Data locations
 
 | What | Where | In git? |
@@ -55,7 +68,8 @@ The import can also be run without the app: `npx tsx scripts/import-jcr.ts`. Onl
 
 ```bash
 npm test          # unit tests (Vitest)
-npm run e2e       # browser tests (Playwright; starts the dev server)
+npm run e2e       # browser tests: own server on port 3100, fresh .data/e2e database, sample agents,
+                  # generated research folder (stop `npm run dev` first: one Next dev server per folder)
 npm run lint
 npx tsc --noEmit
 npm run db:generate   # after changing src/lib/db/schema.ts

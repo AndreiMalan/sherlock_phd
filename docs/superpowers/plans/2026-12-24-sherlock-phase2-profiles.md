@@ -88,3 +88,15 @@ web/scripts/build-profiles.ts         CLI equivalent of the Rebuild button
 ### Task 7: Live run (after the user adds keys)
 - User adds `ANTHROPIC_API_KEY` (and OpenAlex/Unpaywall for Phase 3) to `web/.env.local`.
 - Run the real build once, review the profiles with the user, record actual cost.
+
+## Deviations (recorded during implementation)
+
+- **Seed size limits raised after checking real data.** `maxCharsOwnDoc` 9,000 → 18,000 because the user's paper has five gap sections (~12K characters cleaned) that were cut off. `maxTotalChars` 220,000 → 260,000 (about +$0.04 per build). The real folder now yields 62 unique papers and about 204K characters.
+- **Own PDFs include their closing section.** This is the first pages plus the Discussion/Conclusion section up to the references, so the gaps are included. PDFs whose first pages give almost no text are read further, up to 5 pages.
+- **Fuzzy de-duplication.** File names have typos, truncations, notes and an `IMP ` prefix, so titles are matched ignoring plurals and spaces, with a 40-character shared prefix. `IMP ` marks a paper as relevant. Curated DOIs (bib/xlsx) beat DOIs found in PDF text. Seeds went from 77 to 62 after merging.
+- **Runner extras.** It refuses `maxTokens` above the SDK's non-streaming limit (21,000), and it bills the model that actually answered after a server-side fallback.
+- **Two-step rebuild in the UI.** A preview (paper count and cost) comes before any call, and a rebuild with zero papers is refused. The plan had a single button.
+- **`io()` instead of `connection()`** in the new page, as recommended by the bundled Next 16.5 docs. Phase 1 cards still use `connection()`; migrate them in Phase 7.
+- **e2e isolation.** Playwright now runs its own server on port 3100 with a fresh `.data/e2e` database, fixture agents and a generated research folder, instead of reusing the dev server on port 3000.
+- **Open issue: intermittent Vitest failure on this machine.** "Failed to find the runner" / "reading 'config'" appears, even for a trivial test, in bursts right after files are written, then passes unchanged. In every case so far it cleared on the first run from `cd "d:/Sherlock/web"`, so the lower-case `d:` path is suspected but not proven.
+
