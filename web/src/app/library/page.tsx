@@ -7,6 +7,7 @@ import { getDb, type Db } from "@/lib/db/client";
 import { loadEnv } from "@/lib/config/env";
 import { UI_DEFAULTS } from "@/lib/config/ui";
 import { fulltextSources, listUnmatched } from "@/lib/fulltext/store";
+import { savedIdeas } from "@/lib/ideas/store";
 import { listSavedPapers } from "@/lib/library/store";
 import type { Analysis } from "@/lib/reader/schema";
 import { getAnalysis } from "@/lib/reader/store";
@@ -14,6 +15,7 @@ import { recentRuns, runPaperList } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 import { BasisLine, SummaryParagraphs } from "@/components/analysis-view";
 import { ScanButton, UnmatchedTray } from "@/components/fulltext-tray";
+import { IdeaSummaryCard } from "@/components/idea-card";
 import { NoteForm } from "@/components/note-form";
 import { PaperCard } from "@/components/paper-card";
 import { SaveButton } from "@/components/save-button";
@@ -117,6 +119,26 @@ async function YourPdfs() {
   );
 }
 
+/** Ideas the user saved with ☆ Save idea, newest first. */
+async function SavedIdeas() {
+  await io();
+  const list = await savedIdeas(await getDb());
+  if (!list.length) {
+    return (
+      <p className={`${CARD} text-sm text-mute`}>
+        No saved ideas yet. Press ☆ Save idea on an idea in <Link className="text-accent" href="/ideas">Ideas</Link>.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {list.map((idea) => (
+        <IdeaSummaryCard key={idea.id} idea={idea} meta={`Saved ${idea.savedAt!.toISOString().slice(0, 10)}`} />
+      ))}
+    </div>
+  );
+}
+
 /** Library: one place with two sections, saved papers and saved ideas. */
 export default function Page() {
   return (
@@ -126,7 +148,12 @@ export default function Page() {
         <p className="mt-1 text-mute">Papers and ideas you saved for later, with their analysis.</p>
       </section>
       <section aria-label="Saved papers" className="space-y-3">
-        <h2 className="text-sm font-semibold tracking-wider text-mute uppercase">Saved papers</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold tracking-wider text-mute uppercase">Saved papers</h2>
+          <a href="/api/library/bibtex" className="text-sm text-accent">
+            Export BibTeX
+          </a>
+        </div>
         <Suspense fallback={<div className={`${CARD} h-32 animate-pulse`} aria-hidden />}>
           <SavedPapers />
         </Suspense>
@@ -139,7 +166,9 @@ export default function Page() {
       </section>
       <section aria-label="Saved ideas" className="space-y-3">
         <h2 className="text-sm font-semibold tracking-wider text-mute uppercase">Saved ideas</h2>
-        <p className={`${CARD} text-sm text-mute`}>Idea cards arrive in phase 5; ☆ Save on an idea will keep it here.</p>
+        <Suspense fallback={<div className={`${CARD} h-24 animate-pulse`} aria-hidden />}>
+          <SavedIdeas />
+        </Suspense>
       </section>
     </div>
   );

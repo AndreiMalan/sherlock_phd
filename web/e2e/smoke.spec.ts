@@ -12,7 +12,9 @@ test("tabs navigate and settings render", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
 
   await page.getByRole("link", { name: "Ideas" }).click();
-  await expect(page.getByText("Arrives in phase 5")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Ideas" })).toBeVisible();
+  await page.getByRole("link", { name: "Radar" }).click();
+  await expect(page.getByText("Arrives in phase 6")).toBeVisible();
 });
 
 test("budget form rejects a run cap above the monthly budget", async ({ page }) => {

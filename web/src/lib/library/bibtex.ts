@@ -38,3 +38,18 @@ export function toBibtex(p: BibPaper): string {
   const body = fields.filter(([, v]) => v !== null).map(([k, v]) => `  ${k} = {${v}},`);
   return [`@${type}{${bibKey(p)},`, ...body, "}"].join("\n");
 }
+
+/**
+ * BibTeX entries for several papers with unique keys: a repeated key gets a, b, c… appended
+ * ("lopez2025street", "lopez2025streeta"), so a .bib file never has duplicates.
+ */
+export function bibEntries(list: BibPaper[]): { key: string; bibtex: string }[] {
+  const used = new Map<string, number>();
+  return list.map((p) => {
+    const base = bibKey(p);
+    const n = used.get(base) ?? 0;
+    used.set(base, n + 1);
+    const key = n === 0 ? base : `${base}${String.fromCharCode(96 + n)}`;
+    return { key, bibtex: toBibtex(p).replace(`{${base},`, `{${key},`) };
+  });
+}

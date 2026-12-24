@@ -53,7 +53,7 @@ test("save a paper to the Library, add a note, and remove it", async ({ page }) 
   await expect(saved).toHaveCount(1);
   await expect(saved.getByRole("heading", { name: title })).toBeVisible();
   await expect(saved.getByText("SAMPLE (fixture).")).toBeVisible(); // the Screener's reason travels with it
-  await expect(page.getByRole("region", { name: "Saved ideas" })).toContainText("phase 5");
+  await expect(page.getByRole("region", { name: "Saved ideas" })).toContainText("No saved ideas yet.");
 
   await saved.getByLabel("Note").fill("Cite in the literature review");
   await saved.getByRole("button", { name: "Save note" }).click();
@@ -99,4 +99,37 @@ test("open a paper's analysis, get its BibTeX, and match a downloaded PDF", asyn
   const pdf = await page.request.get((await withText.getByRole("link", { name: "Open PDF" }).getAttribute("href"))!);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+});
+
+test("see the run's gaps, open a surviving idea, get its LaTeX outline and save it", async ({ page }) => {
+  await page.goto("/gaps");
+  await expect(page.getByRole("heading", { level: 1, name: "Gaps" })).toBeVisible();
+  const urban = page.getByRole("region", { name: "Computational urbanism gaps" });
+  await expect(urban.getByRole("heading", { name: "Seasonal bias in street-level imagery (sample)" })).toBeVisible();
+  await expect(urban.getByText("Your own gaps")).toBeVisible();
+
+  await page.goto("/ideas");
+  const ideas = page.getByRole("region", { name: "Ideas" }).getByRole("article");
+  const first = ideas.filter({ hasText: "Does the season matter" }).first();
+  await expect(first.getByText("✓ Survived 1 contrarian round")).toBeVisible();
+  await first.getByRole("link", { name: /Does the season matter/ }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: /Does the season matter/ })).toBeVisible();
+  for (const section of ["Extended pitch", "The gap, with evidence", "Research questions & hypotheses", "Method, step by step", "Closest existing work & how this differs", "Contrarian review", "Possible outline"]) {
+    await expect(page.getByRole("heading", { name: section })).toBeVisible();
+  }
+  await expect(page.getByRole("region", { name: "Idea score" })).toContainText("85");
+  const tex = await page.request.get((await page.getByRole("link", { name: "Draft outline (LaTeX)" }).getAttribute("href"))!);
+  expect(tex.headers()["content-disposition"]).toMatch(/attachment; filename="idea-\d+-does-the-season-matter.*\.tex"/);
+  expect(await tex.text()).toContain("\documentclass[review]{elsarticle}");
+
+  await page.getByRole("button", { name: "☆ Save idea" }).click();
+  await expect(page.getByRole("button", { name: "★ Saved" })).toBeVisible();
+  await page.goto("/library");
+  await expect(page.getByRole("region", { name: "Saved ideas" }).getByRole("article")).toHaveCount(1);
+  const bib = await page.request.get("/api/library/bibtex");
+  expect(bib.headers()["content-disposition"]).toContain("sherlock-library.bib");
+
+  await page.goto("/ideas?status=rejected");
+  await expect(page.getByRole("region", { name: "Rejected ideas" })).toContainText("Still unresolved after 3 contrarian rounds");
 });

@@ -14,4 +14,6 @@ export const UI_DEFAULTS = {
   libraryName: "BCU",
   /** Characters of an unmatched PDF's first page shown in the tray, to recognise it. */
   trayPreviewChars: 240,
+  /** Ideas listed on the Ideas tab (per status). */
+  ideasListed: 50,
 } as const;
