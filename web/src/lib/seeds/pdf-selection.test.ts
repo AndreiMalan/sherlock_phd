@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import ExcelJS from "exceljs";
 import { describe, it, expect } from "vitest";
-import { extractPdfSeed } from "./pdf";
+import { closingSection, extractPdfSeed } from "./pdf";
 import { normalizeDoi, readArticleSelection } from "./selection";
 import { makePdf } from "./test-pdf";
 
@@ -25,8 +25,31 @@ describe("extractPdfSeed", () => {
     const doc = await extractPdfSeed(makePdf(["https://doi.org/10.1016/j.landurbplan.2021.104217 Title"]), META, { pages: 2, maxChars: 500 });
     expect(doc.doi).toBe("10.1016/j.landurbplan.2021.104217");
   });
+  it("reads further when the first pages are nearly empty", async () => {
+    const pdf = makePdf(["Cover", "x", "Real abstract text on page three"]);
+    const doc = await extractPdfSeed(pdf, META, { pages: 2, maxChars: 500, minChars: 20, fallbackPages: 3 });
+    expect(doc.excerpt).toContain("Real abstract text");
+  });
+
+  it("adds the closing section for own papers, without the references", async () => {
+    const pages = ["Title and abstract", "1 Introduction " + "body ".repeat(10), "2 Methods body", "5 Conclusions We found gaps.", "References " + "Smith 2020. ".repeat(10)];
+    const doc = await extractPdfSeed(makePdf(pages), META, { pages: 1, maxChars: 500, closingSection: true });
+    expect(doc.excerpt).toMatch(/^Title and abstract \[…\] 5 Conclusions We found gaps\.$/);
+  });
+
   it("throws a readable error for a non-PDF", async () => {
     await expect(extractPdfSeed(new TextEncoder().encode("not a pdf"), META, { pages: 2, maxChars: 100 })).rejects.toThrow();
+  });
+});
+
+describe("closingSection", () => {
+  it("prefers a numbered heading in the second half and stops at the references", () => {
+    const text = "1 Introduction we discuss Conclusions of others. " + "filler ".repeat(20) + "4 Discussion Ours. 5 Conclusions Done. References " + "A. B. ".repeat(30);
+    expect(closingSection(text)).toBe("4 Discussion Ours. 5 Conclusions Done.");
+  });
+  it("falls back to an unnumbered Conclusions heading, and returns empty when none", () => {
+    expect(closingSection("filler ".repeat(20) + "Conclusions Final words. References X")).toBe("Conclusions Final words.");
+    expect(closingSection("no closing here at all")).toBe("");
   });
 });
 

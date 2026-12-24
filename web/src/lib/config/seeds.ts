@@ -36,8 +36,15 @@ export const SEED_EXCLUDE_PATTERNS: RegExp[] = [
 
 /** Size limits that keep the Profile Builder prompt small (spec §8). */
 export const SEED_LIMITS = {
+  /** Pages read from the start of each PDF. */
   pdfPages: 2,
+  /** If the first pages give less text than this (cover/image pages), read further. */
+  pdfMinChars: 500,
+  /** Pages read at most when the first pages are too short. */
+  pdfFallbackPages: 5,
   maxCharsPerDoc: 3500,
-  maxCharsOwnDoc: 9000,
-  maxTotalChars: 220_000,
+  // Was 9000: the user's own paper has five gap sections (~12K chars cleaned) that must all fit.
+  maxCharsOwnDoc: 18_000,
+  // Was 220_000; raised to fit the larger own-document excerpts (~ +$0.04 per build).
+  maxTotalChars: 260_000,
 } as const;
