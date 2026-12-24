@@ -1,0 +1,53 @@
+{
+  "profiles": [
+    {
+      "theme": "urbanism",
+      "summary": "SAMPLE PROFILE (fixture data, not built from your papers). The researcher uses deep learning on street-level and satellite imagery to measure the visual environment of cities and relate it to socio-economic outcomes such as housing prices and urban perception. Their work emphasises semantic segmentation of streetscapes, multi-source imagery and the data-quality problems of street view datasets. Rebuild with an API key to replace this sample.",
+      "keywordGroups": [
+        { "concept": "Street-level imagery", "importance": "core", "terms": ["street view imagery", "SVI", "street-level imagery", "Google Street View", "Mapillary", "KartaView", "streetscape images", "panoramic images"] },
+        { "concept": "Scene understanding models", "importance": "core", "terms": ["semantic segmentation", "panoptic segmentation", "PSPNet", "DeepLabV3+", "Mask2Former", "SegFormer", "vision transformer", "CLIP", "vision-language model"] },
+        { "concept": "Visual environment indicators", "importance": "core", "terms": ["green view index", "urban greenery", "sky view factor", "visual complexity", "walkability", "streetscape quality"] },
+        { "concept": "Urban perception", "importance": "core", "terms": ["urban perception", "perceived safety", "Place Pulse", "Streetscore", "human perception of streetscapes"] },
+        { "concept": "Socio-economic prediction", "importance": "core", "terms": ["housing prices", "hedonic pricing", "socio-economic prediction", "income estimation", "poverty mapping", "deprivation"] },
+        { "concept": "Data quality of imagery", "importance": "related", "terms": ["coverage bias", "temporal bias", "seasonal bias", "spatial coverage", "reproducibility"] },
+        { "concept": "Overhead imagery", "importance": "related", "terms": ["satellite imagery", "remote sensing", "aerial imagery", "land use classification", "building extraction"] },
+        { "concept": "Field framing", "importance": "related", "terms": ["urban analytics", "GeoAI", "computational urbanism", "urban visual intelligence"] }
+      ],
+      "methods": ["semantic segmentation", "panoptic segmentation", "hedonic regression", "random forest", "pairwise comparison (TrueSkill)", "zero-shot classification with CLIP"],
+      "datasets": ["Global Streetscapes", "Place Pulse 2.0", "Mapillary Vistas", "Cityscapes", "ADE20K"],
+      "exclusions": ["autonomous-driving perception", "indoor scene segmentation", "medical image segmentation", "visual geolocation without urban analysis"],
+      "ownGaps": [
+        { "title": "Temporal and seasonal consistency", "description": "Street view images are taken in different seasons and years, which biases greenery and perception scores; methods that model or correct capture time are rare.", "source": "sample" },
+        { "title": "Economic integration", "description": "Few studies link image-derived indicators to economic outcomes with causal or hedonic designs outside large Chinese and US cities.", "source": "sample" }
+      ],
+      "seedPapers": [
+        { "title": "Street view imagery in urban analytics and gis: A review", "year": 2021, "doi": "10.1016/j.landurbplan.2021.104217", "own": false },
+        { "title": "Deep Learning the City: Quantifying Urban Perception at a Global Scale", "year": 2016, "doi": "10.1007/978-3-319-46448-0_12", "own": false },
+        { "title": "Coverage and bias of street view imagery in mapping the urban environment", "year": 2025, "doi": "10.1016/j.compenvurbsys.2025.102253", "own": false },
+        { "title": "Streetscore - predicting the perceived safety of one million streetscapes", "year": 2014, "doi": "10.1109/cvprw.2014.121", "own": false },
+        { "title": "Assessing street-level urban greenery using google street view and a modified green view index", "year": 2015, "doi": "10.1016/j.ufug.2015.06.006", "own": false },
+        { "title": "Masked-attention mask transformer for universal image segmentation", "year": 2022, "doi": "10.1109/cvpr52688.2022.00135", "own": false }
+      ]
+    },
+    {
+      "theme": "orchestration",
+      "summary": "SAMPLE PROFILE (fixture data, not built from your papers). The researcher studies how AI agents are orchestrated to build systems and run business processes, including agentic workflows, tool and protocol standards, and evaluation. They are interested in multi-agent designs where critic or contrarian agents challenge results, and in the AI-driven development lifecycle. Rebuild with an API key to replace this sample.",
+      "keywordGroups": [
+        { "concept": "Agentic systems", "importance": "core", "terms": ["agentic workflows", "AI agents", "LLM agents", "multi-agent systems", "agent orchestration", "orchestrator-worker pattern"] },
+        { "concept": "Protocols and tooling", "importance": "core", "terms": ["Model Context Protocol", "MCP", "agent skills", "tool use", "function calling", "agent-to-agent protocol", "A2A", "Claude Agent SDK", "OpenAI Agents SDK"] },
+        { "concept": "Adversarial and critic agents", "importance": "core", "terms": ["contrarian agents", "multi-agent debate", "critic agent", "verifier agent", "red-team agents", "devil's advocate prompting", "self-critique"] },
+        { "concept": "AI-driven development", "importance": "core", "terms": ["AI-driven development lifecycle", "AI-DLC", "agentic coding", "AI-assisted software engineering"] },
+        { "concept": "Evaluation and control", "importance": "related", "terms": ["LLM-as-a-judge", "agent evaluation", "guardrails", "human-in-the-loop", "LLMOps"] },
+        { "concept": "Context and retrieval", "importance": "related", "terms": ["context engineering", "prompt engineering", "retrieval-augmented generation", "RAG"] },
+        { "concept": "Business application", "importance": "related", "terms": ["business process automation", "business informatics", "enterprise AI adoption"] }
+      ],
+      "methods": ["multi-agent debate", "LLM-as-a-judge evaluation", "design science research", "case study"],
+      "datasets": ["SWE-bench", "GAIA", "AgentBench"],
+      "exclusions": ["reinforcement-learning agents in games", "robot motion planning", "chatbot customer-satisfaction surveys without agents"],
+      "ownGaps": [
+        { "title": "Evaluating orchestration designs", "description": "There is little empirical comparison of single-agent and multi-agent orchestration for real business tasks, including the cost of adding critic agents.", "source": "sample" }
+      ],
+      "seedPapers": []
+    }
+  ]
+}
