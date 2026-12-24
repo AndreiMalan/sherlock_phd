@@ -18,7 +18,8 @@ function put(rel: string, content: string | Uint8Array) {
 
 const TEX = String.raw`\title{My Review}\begin{abstract}Own abstract about street imagery.\end{abstract}\section{Gap 1: Seasons}Seasonal bias text.`;
 const BIB = String.raw`@article{a, title={Paper Alpha}, doi={10.1234/alpha}, year={2020}}
-@article{b, title={Only In Bib}, year={2019}}`;
+@article{b, title={Only In Bib}, year={2019}}
+@article{g, title={Global streetscape dataset of ten million street-level images}, doi={10.1234/gs}, year={2024}}`;
 
 const SOURCES: SeedSource[] = [
   { path: "own/review.tex", kind: "tex", themes: ["urbanism"], own: true },
@@ -41,6 +42,8 @@ beforeAll(() => {
   put("lit/old_Outdated.pdf", makePdf(["old"]));
   put("lit/notes.xlsx", "ignored");
   put("lit/broken.pdf", "not really a pdf");
+  // Real-world naming: "IMP " marker, plural, a cited paper's DOI printed in the text.
+  put("lit/IMP Global Streetscapes dataset of ten million street-level images.pdf", makePdf(["GS body cites https://doi.org/10.9999/other"]));
 });
 
 /** Run collection against the temp root. */
@@ -55,6 +58,11 @@ describe("normalizeTitle", () => {
 });
 
 describe("sameTitle", () => {
+  it("ignores plurals and refuses prefix matches on very short titles", () => {
+    expect(sameTitle("Global Streetscapes", "global streetscape")).toBe(true);
+    expect(sameTitle("Hqclip: Leveraging large vision-language models", "HQ-CLIP: Leveraging Large Vision-Language Models")).toBe(true);
+    expect(sameTitle("Deep learning", "Deep learning the city")).toBe(false);
+  });
   it("matches typos after a long shared prefix and truncated names", () => {
     expect(sameTitle("Global Streetscapes — A comprehensive dataset of 10 million street-leve images", "Global Streetscapes—A comprehensive dataset of 10 million street-level images")).toBe(true);
     expect(sameTitle("Urban visual intelligence_Uncovering hidden city profiles", "Urban visual intelligence- Uncovering hidden city profiles with street view images")).toBe(true);
@@ -96,6 +104,14 @@ describe("collectSeeds", () => {
     expect(alpha).toHaveLength(1);
     expect(alpha[0].excerpt).toContain("Paper Alpha body"); // the richer PDF text wins
     expect(seeds.some((s) => s.title === "Only In Bib")).toBe(true);
+  });
+
+  it("merges an IMP-marked, pluralised PDF with its bib entry: one paper, marked relevant, curated DOI kept", async () => {
+    const { seeds } = await collect();
+    const gs = seeds.filter((s) => /streetscape/i.test(s.title ?? ""));
+    expect(gs).toHaveLength(1);
+    expect(gs[0]).toMatchObject({ doi: "10.1234/gs", relevant: true });
+    expect(gs[0].excerpt).toContain("GS body");
   });
 
   it("enforces the total size budget, keeping own papers", async () => {

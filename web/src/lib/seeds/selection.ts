@@ -17,7 +17,10 @@ const COLUMNS = {
  */
 export function normalizeDoi(raw: unknown): string | null {
   if (raw == null) return null;
-  const s = String(cellValue(raw)).trim().replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/i, "");
+  const s = String(cellValue(raw))
+    .trim()
+    .replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/i, "")
+    .replace(/[.,;]+$/, ""); // stray punctuation copied from reference lists
   return /^10\.\d{4,9}\/\S+$/.test(s) ? s.toLowerCase() : null;
 }
 

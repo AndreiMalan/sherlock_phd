@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveDataPath, type Env } from "@/lib/config/env";
-import { SEED_EXCLUDE_PATTERNS, SEED_LIMITS, SEED_SOURCES, type SeedSource } from "@/lib/config/seeds";
+import { SEED_EXCLUDE_PATTERNS, SEED_IMPORTANT_PREFIX, SEED_LIMITS, SEED_SOURCES, type SeedSource } from "@/lib/config/seeds";
 import { parseBibEntries } from "./bib";
 import { extractPdfSeed } from "./pdf";
 import { normalizeDoi, readArticleSelection } from "./selection";
@@ -14,29 +14,44 @@ export type SkippedSeed = { path: string; reason: string };
 /** Result of collecting seeds: what will be sent, and what was left out. */
 export type SeedCollection = { seeds: SeedDoc[]; skipped: SkippedSeed[] };
 
-/** Lower-case alphanumerics only, for matching the same title across sources. */
+/**
+ * Matching key for titles: lower-case alphanumeric words with a plural "s" dropped
+ * ("Streetscapes" and "streetscape" match).
+ */
 export function normalizeTitle(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => (w.length > 3 ? w.replace(/s$/, "") : w))
+    .join(" ");
 }
 
-/** Shared prefix needed to treat two file names as the same paper (names get typos and truncation). */
+/** Shared prefix needed to treat two titles as the same paper (file names get typos, notes and truncation). */
 const TWIN_PREFIX_CHARS = 40;
+/** A title shorter than this only matches an identical title, never as a prefix. */
+const MIN_PREFIX_TITLE_CHARS = 15;
 
 /**
- * True if two titles name the same paper: their normalized forms share a prefix of
- * {@link TWIN_PREFIX_CHARS} characters, or one is a prefix of the other.
+ * True if two titles name the same paper: identical after normalization, or sharing a
+ * prefix of {@link TWIN_PREFIX_CHARS} characters (ignoring spaces), or one (long enough) is a prefix of the other.
  */
 export function sameTitle(a: string, b: string): boolean {
-  const x = normalizeTitle(a);
-  const y = normalizeTitle(b);
+  // Spaces dropped so "HQ-CLIP"/"Hqclip" and "image-text"/"imagetext" match.
+  const x = normalizeTitle(a).replace(/ /g, "");
+  const y = normalizeTitle(b).replace(/ /g, "");
+  if (x === y) return x.length > 0;
+  const need = Math.min(TWIN_PREFIX_CHARS, x.length, y.length);
+  if (need < MIN_PREFIX_TITLE_CHARS) return false;
   let i = 0;
-  while (i < x.length && x[i] === y[i]) i++;
-  return i >= Math.min(TWIN_PREFIX_CHARS, x.length, y.length) && i > 0;
+  while (i < need && x[i] === y[i]) i++;
+  return i >= need;
 }
 
-/** File name without extension: the user's PDFs are named after their titles. */
+/** File name without extension or the user's "important" marker: the PDFs are named after their titles. */
 function fileTitle(file: string): string {
-  return path.basename(file, path.extname(file)).replace(/[_]+/g, " ").trim();
+  return path.basename(file, path.extname(file)).replace(/[_]+/g, " ").replace(SEED_IMPORTANT_PREFIX, "").trim();
 }
 
 /** All files under `dir` (optionally recursive), sorted for stable output. */
@@ -61,7 +76,8 @@ async function pdfSeed(file: string, meta: SeedMeta): Promise<SeedDoc> {
     fallbackPages: SEED_LIMITS.pdfFallbackPages,
     closingSection: meta.own,
   });
-  return { ...doc, title: fileTitle(file) };
+  // A file the user marked "IMP " counts as marked relevant.
+  return { ...doc, title: fileTitle(file), relevant: SEED_IMPORTANT_PREFIX.test(path.basename(file)) ? true : null };
 }
 
 /** Extract every seed from one source; problems are reported in `skipped`. */
@@ -127,14 +143,22 @@ async function fromSource(source: SeedSource, env: Env, seenFiles: Set<string>, 
   return docs;
 }
 
-/** Merge two seeds describing the same paper: richer text wins, labels are kept. */
+/** DOIs from the user's curated lists beat DOIs found in PDF text (which may be a cited paper's). */
+const doiTrust = (d: SeedDoc) => (d.doi === null ? 0 : d.kind === "pdf" ? 1 : 2);
+
+/** Text extracted from the document itself (not a bib/spreadsheet line or a bare .docx title). */
+const hasDocumentText = (d: SeedDoc) => (d.kind === "pdf" || d.kind === "tex") && d.excerpt !== d.title;
+
+/** Merge two seeds describing the same paper: document text beats metadata, then longer text wins; labels are kept. */
 function merge(a: SeedDoc, b: SeedDoc): SeedDoc {
-  const richer = b.excerpt.length > a.excerpt.length ? b : a;
+  const rank = (d: SeedDoc) => [Number(hasDocumentText(d)), d.excerpt.length];
+  const [ra, rb] = [rank(a), rank(b)];
+  const richer = rb[0] > ra[0] || (rb[0] === ra[0] && rb[1] > ra[1]) ? b : a;
   return {
     ...richer,
     own: a.own || b.own,
     themes: [...new Set([...a.themes, ...b.themes])],
-    doi: a.doi ?? b.doi,
+    doi: doiTrust(b) > doiTrust(a) ? b.doi : a.doi,
     year: a.year ?? b.year,
     title: a.title ?? b.title,
     relevant: a.relevant ?? b.relevant,
@@ -160,19 +184,15 @@ export async function collectSeeds(
 ): Promise<SeedCollection> {
   const skipped: SkippedSeed[] = [];
   const seenFiles = new Set<string>();
-  // One entry per paper; every identity key (DOI, normalized title) points at its index.
+  // One entry per paper: same DOI, or same title allowing for file-name typos and truncation.
   const docs: SeedDoc[] = [];
-  const indexByKey = new Map<string, number>();
-  const keysOf = (d: SeedDoc) =>
-    [d.doi ? `doi:${d.doi}` : null, d.title ? `t:${normalizeTitle(d.title)}` : null, `id:${d.id}`].filter(
-      (k): k is string => k !== null,
-    );
+  const isSame = (a: SeedDoc, b: SeedDoc) =>
+    (a.doi !== null && a.doi === b.doi) || (a.title !== null && b.title !== null && sameTitle(a.title, b.title));
   for (const source of sources) {
     for (const doc of await fromSource(source, env, seenFiles, skipped)) {
-      const existing = keysOf(doc).map((k) => indexByKey.get(k)).find((i) => i !== undefined);
-      const index = existing ?? docs.length;
-      docs[index] = existing === undefined ? doc : merge(docs[existing], doc);
-      for (const k of keysOf(docs[index])) indexByKey.set(k, index);
+      const existing = docs.findIndex((d) => isSame(d, doc));
+      if (existing < 0) docs.push(doc);
+      else docs[existing] = merge(docs[existing], doc);
     }
   }
 

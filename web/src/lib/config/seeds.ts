@@ -34,6 +34,9 @@ export const SEED_EXCLUDE_PATTERNS: RegExp[] = [
   /^GEBA_2026\.pdf$/i,
 ];
 
+/** File-name prefix the user puts on important papers ("IMP Measuring human perceptions…"); case-sensitive. */
+export const SEED_IMPORTANT_PREFIX = /^IMP\s+/;
+
 /** Size limits that keep the Profile Builder prompt small (spec §8). */
 export const SEED_LIMITS = {
   /** Pages read from the start of each PDF. */

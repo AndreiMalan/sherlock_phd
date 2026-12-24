@@ -57,6 +57,7 @@ describe("normalizeDoi", () => {
   it("strips resolver prefixes and lower-cases", () => {
     expect(normalizeDoi("https://doi.org/10.1016/J.X.2021")).toBe("10.1016/j.x.2021");
     expect(normalizeDoi("doi:10.1234/ABC")).toBe("10.1234/abc");
+    expect(normalizeDoi("10.1080/13574800802451155,")).toBe("10.1080/13574800802451155");
     expect(normalizeDoi("10.1/too-short-prefix")).toBeNull();
     expect(normalizeDoi("https://arxiv.org/abs/2404.18873")).toBeNull();
     expect(normalizeDoi(null)).toBeNull();
