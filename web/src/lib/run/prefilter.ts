@@ -4,7 +4,10 @@ import { sameTitle } from "@/lib/seeds/titles";
 import type { FoundPaper } from "./types";
 
 /** Why a paper was set aside before screening. */
-export type SetAsideReason = "retracted" | "suspected hijacked journal" | "preprint or other non-journal item" | "already in your collection";
+export type SetAsideReason =
+  | "retracted" | "suspected hijacked journal" | "preprint or other non-journal item" | "already in your collection"
+  // Digest runs only (weekly "What's new"):
+  | "published before the last digest" | "shown in an earlier run";
 
 /** Where a paper was published, for ranking: a journal, a conference, or neither (not ranked). */
 export type VenueKind = "journal" | "conference" | null;

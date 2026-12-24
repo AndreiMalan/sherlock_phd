@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { BudgetExceededError } from "@/lib/agents/errors";
 import type { AgentRunner } from "@/lib/agents/runner";
+import { DIGEST } from "@/lib/config/radar";
 import { READER, RUN_LIMITS, SCREENER, SOURCE_DEFAULTS } from "@/lib/config/run";
-import type { ThemeId } from "@/lib/config/themes";
+import { THEME_IDS, type ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
 import { feedbackExamples, paperKey } from "@/lib/feedback/store";
@@ -12,30 +13,39 @@ import { savedPaperRefs } from "@/lib/library/store";
 import { estimateIdeasUsd, stepIdeate, stepSynthesize, type IdeaStats } from "@/lib/ideas/steps";
 import { getProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
+import { estimateRadarUsd } from "@/lib/radar/agent";
+import { refreshRadar, type FeedLoader, type RadarStats } from "@/lib/radar/refresh";
 import { buildReaderSystem, estimateReadUsd } from "@/lib/reader/reader";
 import { estimateScreenUsd, screenPapers, type ScreenExamples } from "@/lib/screener/screener";
 import type { InactiveSource } from "@/lib/sources/registry";
 import type { Candidate, Source } from "@/lib/sources/types";
 import { dedupe, hitsFor, type Hit } from "./dedupe";
 import { enrichWithJournals } from "./enrich";
-import { prefilter } from "./prefilter";
+import { prefilter, type SetAsideReason } from "./prefilter";
 import { stepFetch, stepRead, type FulltextDeps, type ReadingStats } from "./reading-steps";
 import { planQueries } from "./queries";
 import { citationsPerYear, percentiles, scorePaper } from "./scoring";
 import type { FoundPaper } from "./types";
 
-/** What the user chose on the Home form. */
-export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; toYear: number; topN: number };
+/** run = started from the Home form; digest = the weekly "What's new" (only new papers, no ideas). */
+export type RunKind = "run" | "digest";
+
+/** What the user chose on the Home form (or the digest's fixed settings). */
+export type RunInput = { themes: ThemeId[]; focus?: string; fromYear: number; toYear: number; topN: number; kind?: RunKind };
 
 /** Run status as stored. */
 export type RunStatus = "queued" | "running" | "paused" | "stopped" | "done";
 /** Steps in order; `done` means nothing is left. */
-export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read", "synthesize", "ideate", "done"] as const;
+export const RUN_STEPS = ["search", "select", "screen", "rank", "fetch", "read", "synthesize", "ideate", "radar", "done"] as const;
 /** A run step. */
 export type RunStep = (typeof RUN_STEPS)[number];
+/** Steps a digest skips (gaps and ideas cost the most; the user runs them from Home). */
+const DIGEST_SKIPS: RunStep[] = ["synthesize", "ideate"];
 
 /** Counts for the run report. */
-export type RunStats = ReadingStats & IdeaStats & {
+export type RunStats = ReadingStats & IdeaStats & Partial<RadarStats> & {
+  /** Why the Radar step could not analyse the new items (the run still finishes). */
+  radarProblem?: string;
   inactiveSources?: InactiveSource[];
   queries?: number;
   failedQueries?: number;
@@ -50,7 +60,7 @@ export type RunStats = ReadingStats & IdeaStats & {
  * What a run needs from the outside world (lets tests pass fakes). Without `fulltext`, no folder
  * is scanned and nothing is downloaded: every paper is read from its abstract.
  */
-export type RunDeps = { runner: AgentRunner; sources: Source[]; fulltext?: FulltextDeps; now?: () => Date };
+export type RunDeps = { runner: AgentRunner; sources: Source[]; fulltext?: FulltextDeps; radarFeeds?: FeedLoader; now?: () => Date };
 
 /** A run cannot start (missing profile, another run in progress, no sources…). */
 export class RunInputError extends Error {
@@ -72,8 +82,10 @@ export type RunEstimate = {
   screenUsd: number;
   /** Reader on the top N, assuming every paper has a full-length text. */
   readUsd: number;
-  /** Gap Synthesizer, Idea Generator and Contrarian, assuming every idea needs all review rounds. */
+  /** Gap Synthesizer, Idea Generator and Contrarian, assuming every idea needs all review rounds (0 for a digest). */
   ideasUsd: number;
+  /** The Radar step: one call on the most new items a refresh analyses. */
+  radarUsd: number;
 };
 
 /** Load the profiles for the chosen themes, or explain which one is missing. */
@@ -102,7 +114,7 @@ function validateInput(input: RunInput, currentYear: number): RunInput {
     throw new RunInputError("Choose a valid year range.");
   }
   if (!Number.isInteger(input.topN) || input.topN < 1) throw new RunInputError("Choose how many papers to recommend.");
-  return { ...input, themes, focus: input.focus?.trim() || undefined };
+  return { ...input, themes, focus: input.focus?.trim() || undefined, kind: input.kind ?? "run" };
 }
 
 /**
@@ -116,12 +128,31 @@ export async function estimateRun(db: Db, input: RunInput, sourceCount: number):
   const screenUsd = profiles.reduce((sum, p) => sum + estimateScreenUsd(p, examples.get(p.theme)!, RUN_LIMITS.maxCandidates), 0);
   const readerSystem = Math.max(...profiles.map((p) => buildReaderSystem(p).length));
   const readUsd = input.topN * estimateReadUsd(readerSystem, READER.maxChars);
-  const ideasUsd = estimateIdeasUsd(profiles.length, input.topN);
+  const ideasUsd = input.kind === "digest" ? 0 : estimateIdeasUsd(profiles.length, input.topN);
+  const radarUsd = estimateRadarUsd();
   const pages = Math.ceil(SOURCE_DEFAULTS.resultsPerQuery / SOURCE_DEFAULTS.openAlexPerPage);
   return {
     queries, openAlexUsd: queries * Math.min(sourceCount, 1) * pages * SOURCE_DEFAULTS.openAlexUsdPerCall,
-    claudeUsd: screenUsd + readUsd + ideasUsd, screenUsd, readUsd, ideasUsd,
+    claudeUsd: screenUsd + readUsd + ideasUsd + radarUsd, screenUsd, readUsd, ideasUsd, radarUsd,
   };
+}
+
+/**
+ * The weekly digest's settings (Requirement 6): every theme with a profile, this year and the
+ * previous one, top `DIGEST.topN`. Throws RunInputError when no profile exists yet.
+ */
+export async function digestInput(db: Db, now: Date): Promise<RunInput> {
+  const themes: ThemeId[] = [];
+  for (const t of THEME_IDS) if (await getProfile(db, t)) themes.push(t);
+  if (!themes.length) throw new RunInputError("Build a research profile in Settings first.");
+  const year = now.getFullYear();
+  return { themes, fromYear: year - DIGEST.years + 1, toYear: year, topN: DIGEST.topN, kind: "digest" };
+}
+
+/** Start of the most recent digest run (any status), or null before the first. */
+export async function lastDigestAt(db: Db): Promise<Date | null> {
+  const [row] = await db.select({ at: runs.createdAt }).from(runs).where(eq(runs.kind, "digest")).orderBy(desc(runs.createdAt)).limit(1);
+  return row?.at ?? null;
 }
 
 /** True when a run is in progress (a live worker, not a dead one). */
@@ -152,9 +183,12 @@ export async function createRun(
   const estimate = await estimateRun(db, clean, deps.sources.length);
   const id = randomUUID();
   const planned = profiles.flatMap((p) => planQueries(p, clean.focus));
+  // A digest keeps only papers published since the previous digest started.
+  const since = clean.kind === "digest" ? await lastDigestAt(db) : null;
   await db.transaction(async (tx) => {
     await tx.insert(runs).values({
       id, themes: clean.themes, focus: clean.focus ?? null, fromYear: clean.fromYear, toYear: clean.toYear, topN: clean.topN,
+      kind: clean.kind, since,
       status: "queued", step: "search", profiles, estimateUsd: estimate.claudeUsd, createdAt: now,
       progress: { done: 0, total: planned.length * deps.sources.length },
       stats: { inactiveSources: deps.inactive, queries: planned.length } satisfies RunStats,
@@ -222,7 +256,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       const [run] = await db.select().from(runs).where(eq(runs.id, runId));
       const step = run.step as RunStep;
       if (step === "done") break;
-      const next = RUN_STEPS[RUN_STEPS.indexOf(step) + 1];
+      const next = nextStep(step, run.kind as RunKind);
       if (step === "search") await stepSearch(db, run, deps, checkpoint);
       else if (step === "select") await stepSelect(db, run);
       else if (step === "screen") await stepScreen(db, run, deps, checkpoint);
@@ -231,6 +265,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       else if (step === "read") await mergeStats(db, runId, await stepRead(db, run, deps.runner, checkpoint));
       else if (step === "synthesize") await mergeStats(db, runId, await stepSynthesize(db, run, deps.runner, checkpoint));
       else if (step === "ideate") await mergeStats(db, runId, await stepIdeate(db, run, deps.runner, checkpoint));
+      else if (step === "radar") await mergeStats(db, runId, await stepRadar(db, run, deps, checkpoint));
       await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
     }
     await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));
@@ -251,6 +286,49 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
 
 type RunRow = typeof runs.$inferSelect;
 type Checkpoint = (progress?: { done: number; total: number }) => Promise<void>;
+
+/** The step after `step` for this kind of run (a digest skips gaps and ideas). */
+export function nextStep(step: RunStep, kind: RunKind): RunStep {
+  let i = RUN_STEPS.indexOf(step) + 1;
+  while (kind === "digest" && DIGEST_SKIPS.includes(RUN_STEPS[i])) i++;
+  return RUN_STEPS[i];
+}
+
+/**
+ * Last step: refresh the AI Radar with the new items (spec §5 step 10). Without a feed loader
+ * (tests) it does nothing. A budget stop pauses the run like any step; any other failure is
+ * noted in the report and the run still finishes (its papers and ideas are already saved).
+ */
+async function stepRadar(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkpoint): Promise<RunStats> {
+  if (!deps.radarFeeds) return {};
+  await checkpoint({ done: 0, total: 1 });
+  try {
+    return await refreshRadar(db, deps.runner, deps.radarFeeds, { runId: run.id, now: deps.now?.() });
+  } catch (e) {
+    if (e instanceof BudgetExceededError) throw e;
+    return { radarProblem: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Reasons a digest sets a paper aside. */
+const DIGEST_REASONS = { old: "published before the last digest", shown: "shown in an earlier run" } as const satisfies Record<string, SetAsideReason>;
+
+/** Keys of papers that were in an earlier run's top N (a digest shows only new ones). */
+async function shownKeys(db: Db, runId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ key: papers.key })
+    .from(runPapers)
+    .innerJoin(papers, eq(papers.id, runPapers.paperId))
+    .innerJoin(runs, eq(runs.id, runPapers.runId))
+    .where(and(sql`${runPapers.runId} <> ${runId}`, isNull(runPapers.setAsideReason), sql`${runPapers.rank} <= ${runs.topN}`));
+  return new Set(rows.map((r) => r.key));
+}
+
+/** Was the paper published before `since`? By date when known, else by year (same year counts as new). */
+export function publishedBefore(p: { publicationDate: string | null; year: number | null }, since: Date): boolean {
+  if (p.publicationDate) return p.publicationDate < since.toISOString().slice(0, 10);
+  return p.year !== null && p.year < since.getUTCFullYear();
+}
 
 /** Step 1: every pending (or earlier failed) query × source. Finished queries are kept. */
 async function stepSearch(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkpoint): Promise<void> {
@@ -316,8 +394,21 @@ async function stepSelect(db: Db, run: RunRow): Promise<void> {
   const themes = run.themes as ThemeId[];
   const rows = await db.select().from(runQueries).where(and(eq(runQueries.runId, run.id), eq(runQueries.status, "done")));
   const hits: Hit[] = rows.flatMap((r) => hitsFor((r.hits ?? []) as Candidate[], r.theme as ThemeId, r.query));
-  const found = dedupe(hits);
-  const { toScreen, setAside, overLimit } = prefilter(found, profiles, await knownPapers(db, profiles), RUN_LIMITS.maxCandidates);
+  const all = dedupe(hits);
+  // A digest sets aside what is not new before choosing candidates, so old papers don't take their places.
+  const digestAside: { paper: FoundPaper; reason: SetAsideReason }[] = [];
+  let found = all;
+  if (run.kind === "digest") {
+    const shown = await shownKeys(db, run.id);
+    found = all.filter((p) => {
+      const reason = shown.has(paperKey(p)) ? DIGEST_REASONS.shown : run.since && publishedBefore(p, run.since) ? DIGEST_REASONS.old : null;
+      if (reason) digestAside.push({ paper: p, reason });
+      return !reason;
+    });
+  }
+  const pre = prefilter(found, profiles, await knownPapers(db, profiles), RUN_LIMITS.maxCandidates);
+  const { toScreen, overLimit } = pre;
+  const setAside = [...pre.setAside, ...digestAside];
   const enriched = await enrichWithJournals(db, toScreen);
 
   const entries = [
@@ -351,7 +442,7 @@ async function stepSelect(db: Db, run: RunRow): Promise<void> {
   });
   const reasons: Record<string, number> = {};
   for (const s of setAside) reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
-  await mergeStats(db, run.id, { found: found.length, setAside: reasons, candidates: enriched.length, overLimit });
+  await mergeStats(db, run.id, { found: all.length, setAside: reasons, candidates: enriched.length, overLimit });
 }
 
 /**

@@ -12,17 +12,18 @@ test("run a search in sample mode, see the ranked papers, give feedback and filt
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "What should Sherlock investigate?" })).toBeVisible();
-  await expect(page.getByText(/Claude: up to \$\d+\.\d\d/)).toBeVisible();
+  await expect(page.getByText(/Claude: up to \$\d+\.\d\d · /)).toBeVisible(); // the run form's estimate (the digest has its own)
   await page.getByRole("button", { name: "Run", exact: true }).click();
 
   const progress = page.getByRole("region", { name: "Run progress" });
   await expect(progress.getByRole("heading", { name: "Your ranked papers are ready" })).toBeVisible({ timeout: 60_000 });
   await expect(progress.getByText(/24 papers found · 23 candidates screened/)).toBeVisible();
-  await progress.getByRole("link", { name: "See top 10" }).click();
+  await expect(progress.getByText("AI Radar: 3 new items")).toBeVisible(); // the run's last step checks the feeds
+  await progress.getByRole("link", { name: "See top 5" }).click(); // top 5 is the default (user decision 2026-12-24)
 
-  await expect(page.getByRole("heading", { name: "Top 10 papers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Top 5 papers" })).toBeVisible();
   const top = page.getByRole("region", { name: "Top papers" }).getByRole("article");
-  await expect(top).toHaveCount(10);
+  await expect(top).toHaveCount(5);
   await expect(top.first().getByText("SAMPLE (fixture).")).toBeVisible();
   await expect(top.first().getByText("Not in JCR")).toBeVisible();
 
@@ -132,4 +133,38 @@ test("see the run's gaps, open a surviving idea, get its LaTeX outline and save 
 
   await page.goto("/ideas?status=rejected");
   await expect(page.getByRole("region", { name: "Rejected ideas" })).toContainText("Still unresolved after 3 contrarian rounds");
+});
+
+test("see the AI Radar from the run, filter it, follow a gap link, and refresh with nothing new", async ({ page }) => {
+  await page.goto("/radar");
+  await expect(page.getByRole("heading", { level: 1, name: "AI Radar" })).toBeVisible();
+  const items = page.getByRole("region", { name: "Radar items" }).getByRole("article");
+  await expect(items).toHaveCount(3);
+  await expect(items.first()).toContainText("Specification");
+  await expect(items.first()).toContainText("Why it matters:");
+  await expect(page.getByText(/Claude: up to \$\d+\.\d\d, only for new items/)).toBeVisible();
+
+  await page.getByRole("link", { name: "Preprints" }).click();
+  await expect(page).toHaveURL(/kind=preprints/);
+  await expect(items).toHaveCount(1);
+  await items.first().getByRole("link", { name: /^Gap: / }).first().click();
+  await expect(page).toHaveURL(/\/gaps#gap-\d+$/);
+
+  await page.goto("/radar");
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText("Nothing new.")).toBeVisible();
+});
+
+test("Home offers the weekly digest with its estimate and runs it on request", async ({ page }) => {
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "What's new" });
+  await expect(card).toContainText(/In the last week: \d+ new top papers? · 3 Radar items · \d+ new ideas?/);
+  await expect(card.getByText(/Claude: up to \$\d+\.\d\d/)).toBeVisible();
+  await card.getByRole("button", { name: "Check what's new" }).click();
+
+  const progress = page.getByRole("region", { name: "Run progress" });
+  await expect(progress.getByRole("heading", { name: "Your weekly digest is ready" })).toBeVisible({ timeout: 60_000 });
+  await page.reload();
+  await expect(page.getByRole("region", { name: "What's new" })).toContainText("Since your last digest");
+  await expect(page.getByRole("button", { name: "Check what's new" })).toHaveCount(0); // not due again for a week
 });

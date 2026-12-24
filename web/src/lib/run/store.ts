@@ -5,7 +5,7 @@ import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runs } from "@/lib/db/schema";
 import type { JournalQuality } from "@/lib/jcr/lookup";
 import type { ThemeProfile } from "@/lib/profile/schema";
-import type { RunStats, RunStatus, RunStep } from "./orchestrator";
+import type { RunKind, RunStats, RunStatus, RunStep } from "./orchestrator";
 import type { ScoreBreakdown } from "./scoring";
 import type { FoundPaper } from "./types";
 
@@ -17,6 +17,9 @@ export type RunView = {
   fromYear: number;
   toYear: number;
   topN: number;
+  kind: RunKind;
+  /** Digest only: papers published before this were set aside. */
+  since: Date | null;
   status: RunStatus;
   step: RunStep;
   progress: { done: number; total: number };
@@ -37,6 +40,7 @@ export type RunSnapshot = {
   message: string | null;
   stats: RunStats;
   topN: number;
+  kind: RunKind;
   /** "running" but the worker went silent (e.g. the dev server restarted): offer Resume. */
   stale: boolean;
 };
@@ -44,7 +48,7 @@ export type RunSnapshot = {
 /** The progress view's state for a run, at time `now`. */
 export function toSnapshot(r: RunView, now: Date = new Date()): RunSnapshot {
   const stale = r.status === "running" && (!r.heartbeatAt || now.getTime() - r.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
-  return { id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, stale };
+  return { id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, kind: r.kind, stale };
 }
 
 /** A ranked (or set-aside) paper in a run. */
@@ -67,6 +71,7 @@ export type RankedPaper = {
 function toView(r: typeof runs.$inferSelect): RunView {
   return {
     id: r.id, themes: r.themes as ThemeId[], focus: r.focus, fromYear: r.fromYear, toYear: r.toYear, topN: r.topN,
+    kind: r.kind as RunKind, since: r.since,
     status: r.status as RunStatus, step: r.step as RunStep, progress: r.progress as RunView["progress"], message: r.message,
     stats: r.stats as RunStats, estimateUsd: r.estimateUsd, createdAt: r.createdAt, finishedAt: r.finishedAt,
     heartbeatAt: r.heartbeatAt,

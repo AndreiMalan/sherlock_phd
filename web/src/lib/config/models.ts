@@ -42,7 +42,8 @@ export const BUDGET_DEFAULTS = { runCapUsd: 5, monthlyBudgetUsd: 30, warnAtFract
 
 /** Run defaults (spec §8). */
 export const RUN_DEFAULTS = {
-  papersPerRun: 10,
+  /** Lowered from 10 by the user (2026-12-24): cheaper runs; 10/15/20 stay selectable. */
+  papersPerRun: 5,
   papersPerRunOptions: [5, 10, 15, 20],
   /** Papers screened per run. Raised from the spec's 300 by the user (2026-12-24) after the recall validation. */
   maxCandidates: 500,

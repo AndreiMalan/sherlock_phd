@@ -17,7 +17,7 @@ type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 function GapCard({ g, ideas }: { g: StoredGap; ideas: StoredIdea[] }) {
   const c = g.cluster;
   return (
-    <article className="rounded-[22px] border border-line bg-card p-5">
+    <article id={`gap-${g.id}`} className="scroll-mt-24 rounded-[22px] border border-line bg-card p-5">
       <div className="flex flex-wrap items-center gap-2">
         <GapStatusChip status={c.status} />
         <h3 className="text-base font-semibold">{c.title}</h3>
