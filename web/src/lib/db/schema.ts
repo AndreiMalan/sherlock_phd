@@ -214,6 +214,18 @@ export const unmatchedPdfs = pgTable("unmatched_pdfs", {
   seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** The Reader's verified analysis of a paper, read once and cached (re-read when a PDF replaces an abstract). */
+export const analyses = pgTable("analyses", {
+  paperId: integer("paper_id").primaryKey().references(() => papers.id, { onDelete: "cascade" }),
+  /** fulltext | abstract */
+  basis: text("basis").notNull(),
+  /** The full text it was read from (null for abstract-only). */
+  fulltextSha: text("fulltext_sha"),
+  analysis: jsonb("analysis").notNull(),
+  model: text("model").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
 /** Select type for journals. */

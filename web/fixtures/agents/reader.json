@@ -1,0 +1,24 @@
+{
+  "summary": [
+    "SAMPLE ANALYSIS (fixture data, not read by Claude). The paper studies how street view imagery can be used to measure the urban visual environment and relate it to socio-economic outcomes across several cities.",
+    "It reports that image-derived features explain a meaningful share of the variation in the outcome and argues that multi-source data would strengthen the results. Rebuild in live mode to read the real paper."
+  ],
+  "whyItMatters": "SAMPLE. It is close to the researcher's own work on street-level imagery and shows a gap that their planned study could address.",
+  "matchedGaps": ["G1"],
+  "study": {
+    "researchQuestion": "Can street view imagery predict neighbourhood socio-economic outcomes? (sample)",
+    "data": "Street view images from several cities; official statistics (sample)",
+    "methods": "Semantic segmentation features and gradient-boosted regression (sample)",
+    "evaluation": "Spatial cross-validation; R² (sample)",
+    "codeAndData": "Not reported"
+  },
+  "keyFindings": [
+    { "finding": "Image features explain a meaningful share of the variance (sample).", "page": 6, "quote": "image features explain a meaningful share of the variance" },
+    { "finding": "Results transfer only partly across cities (sample).", "page": 8, "quote": "results transfer only partly across cities" }
+  ],
+  "limitations": [
+    { "text": "Imagery comes from a single season (sample).", "kind": "author", "page": 10, "quote": "all images were captured in summer" },
+    { "text": "No test with satellite imagery (sample).", "kind": "sherlock", "page": null, "quote": null }
+  ],
+  "citeSentence": "SAMPLE. Street view imagery has been used to estimate neighbourhood socio-economic outcomes across several cities (Sample et al., 2024)."
+}

@@ -93,3 +93,17 @@ export const SCREENER = {
   /** Words allowed in a reason. */
   reasonWords: 30,
 } as const;
+
+/** Reader agent settings (spec §5.2: Opus, structured analysis with page citations). */
+export const READER = {
+  agent: "reader",
+  model: MODEL_ROLES.reader,
+  /** Medium effort: careful reading without the cost of the deepest reasoning. */
+  effort: "medium",
+  /** Output budget including adaptive thinking (an analysis is about 2–3K tokens of JSON). */
+  maxTokens: 8_000,
+  /** Full-text characters sent per paper (≈ 29K tokens); the reference list is cut first. */
+  maxChars: 80_000,
+  /** Abstract-only analyses get a smaller output budget. */
+  abstractMaxTokens: 4_000,
+} as const;

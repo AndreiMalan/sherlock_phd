@@ -43,6 +43,13 @@
       "when": 1798124199625,
       "tag": "0005_fulltext",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798124885515,
+      "tag": "0006_analyses",
+      "breakpoints": true
     }
   ]
 }
