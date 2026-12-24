@@ -103,6 +103,15 @@ describe("profile store", () => {
     expect(after.overrides).toHaveLength(2);
   });
 
+  it("loses no edit when several arrive at the same time (quick chip clicks)", async () => {
+    await saveBaseProfile(db, BASE, "fixture");
+    const terms6 = ["a1", "a2", "a3", "a4", "a5", "a6"];
+    await Promise.all(terms6.map((term) => editProfile(db, "urbanism", { op: "add", field: "methods", term })));
+    const stored = (await getProfile(db, "urbanism"))!;
+    expect(stored.overrides).toHaveLength(6);
+    expect(stored.profile.methods).toEqual(expect.arrayContaining(terms6));
+  });
+
   it("refuses edits before a profile exists and rejects invalid profiles", async () => {
     await expect(editProfile(db, "orchestration", { op: "add", field: "methods", term: "x" })).rejects.toThrow(/Build profiles first/);
     await expect(saveBaseProfile(db, { ...BASE, theme: "nope" } as unknown as ThemeProfile, "fixture")).rejects.toThrow();

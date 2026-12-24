@@ -5,7 +5,7 @@ import { saveBudgetSettings } from "@/lib/budget/budget";
 import { BudgetExceededError } from "@/lib/agents/errors";
 import { createClaudeRunner, createFixtureRunner, type AgentRunner, type MessagesClient } from "@/lib/agents/runner";
 import type { SeedDoc } from "@/lib/seeds/types";
-import { buildProfilePrompt, buildProfiles, estimateProfileBuildUsd } from "./builder";
+import { buildProfilePrompt, buildProfiles, cleanProfile, estimateProfileBuildUsd } from "./builder";
 import { editProfile, getProfile } from "./store";
 import type { ThemeProfile } from "./schema";
 
@@ -46,7 +46,8 @@ describe("buildProfilePrompt", () => {
 
   it("lists each document once with themes, ownership, label and escaped text", () => {
     expect(prompt.match(/<document /g)).toHaveLength(4);
-    expect(prompt).toContain('themes="urbanism,orchestration" own="true"');
+    expect(prompt).toContain('ref="D2" themes="urbanism,orchestration" own="true"');
+    expect(prompt).not.toContain("Assignment/Paper.tex"); // no file paths (they contain personal names)
     expect(prompt).toContain('user_label="relevant"');
     expect(prompt).toContain('user_label="not-relevant"');
     expect(prompt).toContain("<title>My &lt;own&gt; paper</title>");
@@ -64,6 +65,30 @@ describe("buildProfilePrompt", () => {
   it("estimates cost from prompt size plus the full output budget", () => {
     expect(estimateProfileBuildUsd(SEEDS)).toBeGreaterThan(0.32); // 16K output tokens of Opus alone = $0.32
     expect(estimateProfileBuildUsd(SEEDS)).toBeLessThan(0.4);
+  });
+});
+
+describe("cleanProfile", () => {
+  it("drops blank/duplicate terms and empty groups, and maps gap sources back to paths", () => {
+    const messy: ThemeProfile = {
+      ...profile("urbanism"),
+      summary: "  s  ",
+      keywordGroups: [
+        { concept: "A", importance: "core", terms: [" SVI ", "svi", "", "Mapillary"] },
+        { concept: "B", importance: "related", terms: ["mapillary", "  "] },
+      ],
+      methods: ["CLIP", "clip "],
+      ownGaps: [
+        { title: "Seasons", description: "d", source: "D1" },
+        { title: "Other", description: "d", source: "D99" },
+        { title: " ", description: "blank", source: "D1" },
+      ],
+    };
+    const clean = cleanProfile(messy, SEEDS);
+    expect(clean.summary).toBe("s");
+    expect(clean.keywordGroups).toEqual([{ concept: "A", importance: "core", terms: ["SVI", "Mapillary"] }]);
+    expect(clean.methods).toEqual(["CLIP"]);
+    expect(clean.ownGaps.map((g) => g.source)).toEqual(["Assignment/Paper.tex", "D99"]);
   });
 });
 
@@ -107,7 +132,7 @@ describe("buildProfiles", () => {
   it("propagates a budget stop without calling Claude", async () => {
     await saveBudgetSettings(db, { runCapUsd: 0.1, monthlyBudgetUsd: 30, warnAtFraction: 0.8 });
     let called = false;
-    const client = { beta: { messages: { parse: async () => { called = true; throw new Error("should not be called"); } } } } as unknown as MessagesClient;
+    const client = { beta: { messages: { create: async () => { called = true; throw new Error("should not be called"); } } } } as unknown as MessagesClient;
     await expect(buildProfiles(db, createClaudeRunner(db, client), SEEDS)).rejects.toBeInstanceOf(BudgetExceededError);
     expect(called).toBe(false);
   });

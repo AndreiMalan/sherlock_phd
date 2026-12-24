@@ -35,7 +35,7 @@ export interface AgentRunner {
 }
 
 /** The slice of the Anthropic client the runner uses (lets tests pass a fake). */
-export type MessagesClient = { beta: { messages: { parse: Anthropic["beta"]["messages"]["parse"] } } };
+export type MessagesClient = { beta: { messages: { create: Anthropic["beta"]["messages"]["create"] } } };
 
 /**
  * Upper-bound cost of a call: input estimated from characters, output assumed to
@@ -53,9 +53,21 @@ function billedModel(requested: ModelId, answered: string | undefined): ModelId 
   return answered && answered in MODEL_PRICING ? (answered as ModelId) : requested;
 }
 
+/** Validate a structured-output answer: JSON text against the call's schema. Returns null if it doesn't match. */
+function parseAnswer<T>(text: string, schema: StructuredCall<T>["schema"]): T | null {
+  try {
+    const result = schema.safeParse(JSON.parse(text));
+    return result.success ? result.data : null;
+  } catch {
+    return null; // not JSON
+  }
+}
+
 /**
- * A runner that calls Claude. Every call is budget-checked first and its usage is
- * recorded afterwards, including refusals and truncated answers (they are billed too).
+ * A runner that calls Claude. Every attempt is budget-checked first and its usage is
+ * recorded afterwards, including refusals and malformed or truncated answers (they are billed too).
+ * A malformed answer is retried once (spec §9); refusals and truncation are not, as a retry would repeat them.
+ * Non-streaming: calls above `AGENT_DEFAULTS.nonStreamingMaxTokens` are refused (streaming arrives with the Reader).
  */
 export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner {
   return {
@@ -64,41 +76,44 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
       if (call.maxTokens > AGENT_DEFAULTS.nonStreamingMaxTokens) {
         throw new AgentError(call.agent, "too_many_tokens", `maxTokens ${call.maxTokens} exceeds the non-streaming limit.`);
       }
-      const check = await checkBudget(db, { runId: call.runId, nextEstimateUsd: call.estimateUsd });
-      if (!check.allowed) throw new BudgetExceededError(call.agent, check, call.estimateUsd);
+      for (let attempt = 0; ; attempt++) {
+        const check = await checkBudget(db, { runId: call.runId, nextEstimateUsd: call.estimateUsd });
+        if (!check.allowed) throw new BudgetExceededError(call.agent, check, call.estimateUsd);
 
-      const response = await client.beta.messages.parse({
-        model: call.model,
-        max_tokens: call.maxTokens,
-        system: call.system,
-        messages: [{ role: "user", content: call.user }],
-        output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
-        betas: [AGENT_DEFAULTS.fallbackBeta],
-        fallbacks: "default",
-      });
+        const response = await client.beta.messages.create({
+          model: call.model,
+          max_tokens: call.maxTokens,
+          system: call.system,
+          messages: [{ role: "user", content: call.user }],
+          output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
+          betas: [AGENT_DEFAULTS.fallbackBeta],
+          fallbacks: "default",
+        });
 
-      const u = response.usage;
-      await recordUsage(db, {
-        runId: call.runId,
-        agent: call.agent,
-        model: billedModel(call.model, response.model),
-        inputTokens: u.input_tokens,
-        outputTokens: u.output_tokens,
-        cacheReadTokens: u.cache_read_input_tokens ?? 0,
-        cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
-      });
+        const u = response.usage;
+        await recordUsage(db, {
+          runId: call.runId,
+          agent: call.agent,
+          model: billedModel(call.model, response.model),
+          inputTokens: u.input_tokens,
+          outputTokens: u.output_tokens,
+          cacheReadTokens: u.cache_read_input_tokens ?? 0,
+          cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+        });
 
-      if (response.stop_reason === "refusal") {
-        throw new AgentError(call.agent, "refusal", "Claude declined this request.");
+        if (response.stop_reason === "refusal") {
+          throw new AgentError(call.agent, "refusal", "Claude declined this request.");
+        }
+        if (response.stop_reason === "max_tokens") {
+          throw new AgentError(call.agent, "max_tokens", `The answer was cut off at ${call.maxTokens} tokens.`);
+        }
+        const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+        const parsed = parseAnswer(text, call.schema);
+        if (parsed !== null) return parsed;
+        if (attempt >= AGENT_DEFAULTS.malformedRetries) {
+          throw new AgentError(call.agent, "invalid_output", `The answer did not match the expected format (${response.stop_reason}).`);
+        }
       }
-      if (response.stop_reason === "max_tokens") {
-        throw new AgentError(call.agent, "max_tokens", `The answer was cut off at ${call.maxTokens} tokens.`);
-      }
-      const parsed = response.parsed_output as T | null | undefined;
-      if (parsed === null || parsed === undefined) {
-        throw new AgentError(call.agent, "invalid_output", `The answer did not match the expected format (${response.stop_reason}).`);
-      }
-      return parsed;
     },
   };
 }
@@ -112,11 +127,11 @@ export function createFixtureRunner(dir: string): AgentRunner {
       if (!fs.existsSync(file)) {
         throw new AgentError(call.agent, "missing_fixture", `No fixture for "${call.agent}" at ${file}.`);
       }
-      const result = call.schema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
-      if (!result.success) {
-        throw new AgentError(call.agent, "invalid_output", `Fixture ${file} does not match the schema: ${result.error.message}`);
+      const parsed = parseAnswer(fs.readFileSync(file, "utf8"), call.schema);
+      if (parsed === null) {
+        throw new AgentError(call.agent, "invalid_output", `Fixture ${file} is not valid JSON for this agent's schema.`);
       }
-      return result.data;
+      return parsed;
     },
   };
 }

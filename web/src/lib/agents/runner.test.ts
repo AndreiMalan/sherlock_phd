@@ -22,20 +22,24 @@ function call(over: Partial<StructuredCall<Out>> = {}): StructuredCall<Out> {
   };
 }
 
-/** A fake client returning `response` and remembering the params it got. */
-function fakeClient(response: Record<string, unknown>) {
+/**
+ * A fake client. Each call returns the next of `responses` (the last one repeats),
+ * merged over a valid answer; it remembers the params it got.
+ */
+function fakeClient(...responses: Record<string, unknown>[]) {
   const calls: Record<string, unknown>[] = [];
   const client = {
     beta: {
       messages: {
-        parse: async (params: Record<string, unknown>) => {
+        create: async (params: Record<string, unknown>) => {
           calls.push(params);
+          const over = responses[Math.min(calls.length - 1, responses.length - 1)] ?? {};
           return {
             model: "claude-opus-5-5",
             stop_reason: "end_turn",
             usage: { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: null, cache_creation_input_tokens: null },
-            parsed_output: { answer: "42" },
-            ...response,
+            content: [{ type: "thinking", thinking: "..." }, { type: "text", text: JSON.stringify({ answer: "42" }) }],
+            ...over,
           };
         },
       },
@@ -43,6 +47,9 @@ function fakeClient(response: Record<string, unknown>) {
   } as unknown as MessagesClient;
   return { client, calls };
 }
+
+/** Content blocks holding `text` as the answer. */
+const answer = (text: string) => ({ content: [{ type: "text", text }] });
 
 let db: Db;
 beforeEach(async () => {
@@ -82,15 +89,39 @@ describe("createClaudeRunner", () => {
   });
 
   it.each([
-    [{ stop_reason: "refusal", parsed_output: null }, "refusal"],
-    [{ stop_reason: "max_tokens", parsed_output: null }, "max_tokens"],
-    [{ stop_reason: "end_turn", parsed_output: null }, "invalid_output"],
-  ])("raises AgentError for %j and still records the billed usage", async (response, reason) => {
-    const { client } = fakeClient(response);
+    [{ stop_reason: "refusal", content: [] }, "refusal"],
+    [{ stop_reason: "max_tokens", ...answer('{"answer": "tru') }, "max_tokens"],
+  ])("raises AgentError for %j without retrying, and still records the billed usage", async (response, reason) => {
+    const { client, calls } = fakeClient(response);
     const err = await createClaudeRunner(db, client).run(call()).catch((e) => e);
     expect(err).toBeInstanceOf(AgentError);
     expect(err.reason).toBe(reason);
-    expect(await monthSpendUsd(db)).toBeGreaterThan(0);
+    expect(calls).toHaveLength(1);
+    expect(await monthSpendUsd(db)).toBeCloseTo(4, 5);
+  });
+
+  it("retries a malformed answer once and returns the valid retry; both attempts are billed", async () => {
+    const { client, calls } = fakeClient(answer('{"wrong": 1}'), {});
+    expect(await createClaudeRunner(db, client).run(call())).toEqual({ answer: "42" });
+    expect(calls).toHaveLength(2);
+    expect(await runSpendUsd(db, "run-1")).toBeCloseTo(8, 5);
+  });
+
+  it("gives up after the retry when the answer is still malformed (not JSON, then wrong shape)", async () => {
+    const { client, calls } = fakeClient(answer("Sure! Here is"), answer('{"answer": 5}'));
+    const err = await createClaudeRunner(db, client).run(call()).catch((e) => e);
+    expect(err).toMatchObject({ reason: "invalid_output" });
+    expect(calls).toHaveLength(2);
+    expect(await runSpendUsd(db, "run-1")).toBeCloseTo(8, 5);
+  });
+
+  it("checks the budget again before the retry", async () => {
+    await saveBudgetSettings(db, { runCapUsd: 5, monthlyBudgetUsd: 30, warnAtFraction: 0.8 });
+    const { client, calls } = fakeClient(answer("{}"));
+    // First attempt costs $4; a second $1.5-estimate attempt would exceed the $5 cap.
+    const err = await createClaudeRunner(db, client).run(call({ estimateUsd: 1.5 })).catch((e) => e);
+    expect(err).toBeInstanceOf(BudgetExceededError);
+    expect(calls).toHaveLength(1);
   });
 
   it("bills the model that actually answered after a fallback", async () => {
@@ -112,6 +143,7 @@ describe("createFixtureRunner", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sherlock-fixtures-"));
   fs.writeFileSync(path.join(dir, "tester.json"), JSON.stringify({ answer: "from fixture" }));
   fs.writeFileSync(path.join(dir, "bad.json"), JSON.stringify({ wrong: 1 }));
+  fs.writeFileSync(path.join(dir, "broken.json"), "{ not json");
 
   it("replays a valid fixture without spending", async () => {
     expect(await createFixtureRunner(dir).run(call())).toEqual({ answer: "from fixture" });
@@ -121,6 +153,7 @@ describe("createFixtureRunner", () => {
   it("rejects missing and invalid fixtures", async () => {
     await expect(createFixtureRunner(dir).run(call({ agent: "nope" }))).rejects.toMatchObject({ reason: "missing_fixture" });
     await expect(createFixtureRunner(dir).run(call({ agent: "bad" }))).rejects.toMatchObject({ reason: "invalid_output" });
+    await expect(createFixtureRunner(dir).run(call({ agent: "broken" }))).rejects.toMatchObject({ reason: "invalid_output" });
   });
 });
 

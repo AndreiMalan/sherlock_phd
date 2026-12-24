@@ -40,13 +40,23 @@ export async function saveBaseProfile(db: Db, profile: ThemeProfile, source: Sto
     .onConflictDoUpdate({ target: themeProfiles.theme, set: { base, source, builtAt: now, updatedAt: now } });
 }
 
-/** Record one user edit for `theme`. Throws if the theme has no profile yet. */
+/**
+ * Record one user edit for `theme`. Throws if the theme has no profile yet.
+ * Read-modify-write runs in a transaction with the row locked, so edits that arrive
+ * at the same time (quick clicks on several chips) are applied one after another, none lost.
+ */
 export async function editProfile(db: Db, theme: ThemeId, override: ProfileOverride): Promise<StoredProfile> {
-  const current = await getProfile(db, theme);
-  if (!current) throw new Error(`No profile for "${theme}" yet. Build profiles first.`);
-  await db
-    .update(themeProfiles)
-    .set({ overrides: addOverride(current.overrides, override), updatedAt: new Date() })
-    .where(eq(themeProfiles.theme, theme));
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ overrides: themeProfiles.overrides })
+      .from(themeProfiles)
+      .where(eq(themeProfiles.theme, theme))
+      .for("update");
+    if (!row) throw new Error(`No profile for "${theme}" yet. Build profiles first.`);
+    await tx
+      .update(themeProfiles)
+      .set({ overrides: addOverride(row.overrides as ProfileOverride[], override), updatedAt: new Date() })
+      .where(eq(themeProfiles.theme, theme));
+  });
   return (await getProfile(db, theme))!;
 }

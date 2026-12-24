@@ -44,6 +44,8 @@ export const AGENT_DEFAULTS = {
   charsPerToken: 3.5,
   /** Above this `max_tokens` the SDK requires streaming (10-minute non-streaming limit). */
   nonStreamingMaxTokens: 21_000,
+  /** Extra attempts after an answer that doesn't match the schema (spec §9: one retry). */
+  malformedRetries: 1,
   /** Beta that enables the server-side refusal fallback. */
   fallbackBeta: "server-side-fallback-2026-07-01",
 } as const;
