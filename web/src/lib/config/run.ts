@@ -22,6 +22,10 @@ export const SOURCE_DEFAULTS = {
   semanticScholarMinIntervalMs: 1_100,
   /** OpenAlex charges searches against the key's daily budget ($1/day free); shown in the estimate. */
   openAlexUsdPerCall: 0.001,
+  /** Unpaywall API base URL (open-access locations by DOI; needs a contact email). */
+  unpaywallBaseUrl: "https://api.unpaywall.org/v2",
+  /** User-Agent for PDF downloads: a generic client name, never the user's details. */
+  userAgent: "Sherlock-research-assistant/0.1",
   /** Semantic Scholar Graph API base URL. */
   semanticScholarBaseUrl: "https://api.semanticscholar.org/graph/v1",
 } as const;
