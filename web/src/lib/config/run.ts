@@ -44,8 +44,14 @@ export const PREFILTER_DEFAULTS = {
   relatedWeight: 1,
   /** Points per query that found the paper (several queries = more central). */
   queryHitWeight: 1,
-  /** Work types that enter the ranking; other types (preprints, …) are set aside for AI Radar. */
-  rankedTypes: ["article", "review"],
+  /** Journal work types (OpenAlex/S2 names); ranked when the venue is a journal or unknown. */
+  journalTypes: ["article", "review"],
+  /**
+   * Conference work types. Ranked too (user decision, 2026-12-24: much of the AI-orchestration
+   * literature is ICLR/ACL/EMNLP papers); they score 0 journal points unless their series is in the JCR.
+   * Preprints, repository postings and other items are set aside for AI Radar.
+   */
+  conferenceTypes: ["conference-paper", "proceedings-article", "conference"],
   /**
    * Reciprocal rank fusion constant: a paper earns 1 / (k + position) for each query that returned
    * it at that position. Standard value; validated on the user's seed papers (see the Phase 3 plan).

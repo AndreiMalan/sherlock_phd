@@ -36,7 +36,8 @@ const corpus = (): Candidate[] => [
   ...Array.from({ length: 25 }, (_, i) => cand(i)),
   cand(100, { isRetracted: true }),
   cand(101, { suspectHijacked: true }),
-  cand(102, { type: "proceedings-article", venueType: "conference" }),
+  cand(102, { type: "preprint", venueType: "repository" }),
+  cand(104, { type: "conference-paper", venueType: "conference", title: "A conference paper number 4 on street view imagery and housing prices" }),
   cand(103, { doi: "10.9/own", title: "My own street view imagery paper on housing prices" }),
 ];
 
@@ -87,18 +88,19 @@ describe("a full run", () => {
 
     expect(oa.calls).toBe(1); // two core groups → one query
     expect(s2.calls).toBe(1);
-    expect(r.calls).toBe(2); // 25 candidates → batches of 20 + 5
+    expect(r.calls).toBe(2); // 26 candidates (one a conference paper) → batches of 20 + 6
 
     const run = (await getRun(db, id))!;
     expect(run).toMatchObject({ status: "done", step: "done", message: null });
     expect(run.stats).toMatchObject({
-      queries: 1, failedQueries: 0, found: 29, candidates: 25, overLimit: 0, unrated: 0,
-      setAside: { retracted: 1, "suspected hijacked journal": 1, "not a journal article": 1, "already in your collection": 1 },
+      queries: 1, failedQueries: 0, found: 30, candidates: 26, overLimit: 0, unrated: 0,
+      setAside: { retracted: 1, "suspected hijacked journal": 1, "preprint or other non-journal item": 1, "already in your collection": 1 },
     });
 
     const ranked = await runPaperList(db, id);
-    expect(ranked).toHaveLength(25);
-    expect(ranked.map((p) => p.rank)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+    expect(ranked).toHaveLength(26);
+    expect(ranked.map((p) => p.rank)).toEqual(Array.from({ length: 26 }, (_, i) => i + 1));
+    expect(ranked.some((p) => p.paper.type === "conference-paper")).toBe(true);
     // Paper 23 (relevance 23, 2025) beats paper 24 (relevance 24, but 2020) on recency.
     expect(ranked[0].paper.title).toMatch(/number 23 /);
     expect(ranked[0].score).toMatchObject({ relevance: 23, recency: 12.5 });
@@ -107,7 +109,7 @@ describe("a full run", () => {
     expect(withJournal.journal).toMatchObject({ bestAisQuartile: "Q1" });
     expect(ranked.find((p) => !p.paper.issns.length)!.journal).toBeNull();
     expect((await runPaperList(db, id, { setAside: true })).map((p) => p.setAsideReason).sort()).toEqual(
-      ["already in your collection", "not a journal article", "retracted", "suspected hijacked journal"],
+      ["already in your collection", "preprint or other non-journal item", "retracted", "suspected hijacked journal"],
     );
   });
 
@@ -134,7 +136,7 @@ describe("stop, pause and resume", () => {
     const r = runner((n) => { if (n === 1) void requestStop(db, id); });
     expect(await advanceRun(db, id, { runner: r, sources: [oa], now })).toBe("stopped");
     let run = (await getRun(db, id))!;
-    expect(run).toMatchObject({ status: "stopped", step: "screen", progress: { done: 20, total: 25 } });
+    expect(run).toMatchObject({ status: "stopped", step: "screen", progress: { done: 20, total: 26 } });
     expect(run.message).toMatch(/Resume/);
 
     expect(await advanceRun(db, id, { runner: r, sources: [oa], now })).toBe("done");

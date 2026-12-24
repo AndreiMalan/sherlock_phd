@@ -1,5 +1,6 @@
 import { BALANCED_WEIGHTS } from "@/lib/config/scoring";
 import type { Vote } from "@/lib/feedback/store";
+import { venueKind } from "@/lib/run/prefilter";
 import type { RankedPaper } from "@/lib/run/store";
 import { VoteButtons } from "./vote-buttons";
 
@@ -35,6 +36,8 @@ function JournalChips({ p }: { p: RankedPaper }) {
           {j.bestAisQuartile}
           {j.bestAis !== null ? ` · AIS ${j.bestAis.toFixed(2)}` : ""}
         </span>
+      ) : venueKind(p.paper) === "conference" ? (
+        <span className={`${CHIP} text-accent`}>Conference</span>
       ) : (
         <span className={`${CHIP} text-warn`}>Not in JCR</span>
       )}

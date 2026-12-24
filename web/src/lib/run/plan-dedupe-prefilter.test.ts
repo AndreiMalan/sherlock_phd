@@ -5,7 +5,7 @@ import { PREFILTER_DEFAULTS, QUERY_DEFAULTS, SOURCE_DEFAULTS } from "@/lib/confi
 import { ProfileBuilderOutputSchema, type ThemeProfile } from "@/lib/profile/schema";
 import type { Candidate } from "@/lib/sources/types";
 import { dedupe, hitsFor, type Hit } from "./dedupe";
-import { keywordScore, prefilter } from "./prefilter";
+import { keywordScore, prefilter, venueKind } from "./prefilter";
 import { groupClause, planQueries, quoteTerm } from "./queries";
 import type { FoundPaper } from "./types";
 
@@ -155,21 +155,36 @@ describe("prefilter", () => {
     expect(keywordScore(found({ themes: ["orchestration"] }), [profile])).toBe(1); // other theme's profile not applied
   });
 
+  it("ranks journal articles and conference papers, but not preprints or repository postings", () => {
+    expect(venueKind({ type: "article", venueType: "journal" })).toBe("journal");
+    expect(venueKind({ type: "review", venueType: null })).toBe("journal");
+    expect(venueKind({ type: "conference-paper", venueType: "conference" })).toBe("conference");
+    expect(venueKind({ type: "conference-paper", venueType: "book series" })).toBe("conference"); // e.g. LNCS
+    expect(venueKind({ type: "conference", venueType: null })).toBe("conference"); // Semantic Scholar
+    expect(venueKind({ type: "article", venueType: "conference" })).toBe("conference");
+    expect(venueKind({ type: "preprint", venueType: "repository" })).toBeNull();
+    expect(venueKind({ type: "article", venueType: "repository" })).toBeNull(); // arXiv/Zenodo posting
+    expect(venueKind({ type: "dissertation", venueType: null })).toBeNull();
+    expect(venueKind({ type: null, venueType: null })).toBeNull();
+    expect(venueKind({ type: "article", venueType: "book series" })).toBeNull();
+  });
+
   it("sets aside retracted, hijacked, non-journal and already-known papers, with reasons", () => {
     const papers = [
       found({ doi: "10.1/ok" }),
       found({ doi: "10.1/r", isRetracted: true }),
       found({ doi: "10.1/h", suspectHijacked: true }),
       found({ doi: "10.1/p", type: "preprint" }),
-      found({ doi: "10.1/c", venueType: "conference" }),
+      found({ doi: "10.1/c", type: "dataset", venueType: "repository" }),
+      found({ doi: "10.1/conf", type: "conference-paper", venueType: "conference" }),
       found({ doi: "10.1/k" }),
       found({ doi: null, title: "Deep Learning the City: Quantifying Urban Perception" }),
       found({ doi: "10.1/s2", venueType: null }), // S2 often has no venue type: kept
     ];
     const r = prefilter(papers, [URBAN], [{ doi: "10.1/k", title: null }, { doi: null, title: "Deep learning the city - quantifying urban perception" }]);
-    expect(r.toScreen.map((p) => p.doi)).toEqual(["10.1/ok", "10.1/s2"]);
+    expect(r.toScreen.map((p) => p.doi)).toEqual(["10.1/ok", "10.1/conf", "10.1/s2"]);
     expect(Object.fromEntries(r.setAside.map((s) => [s.paper.doi ?? s.paper.title, s.reason]))).toEqual({
-      "10.1/r": "retracted", "10.1/h": "suspected hijacked journal", "10.1/p": "not a journal article", "10.1/c": "not a journal article",
+      "10.1/r": "retracted", "10.1/h": "suspected hijacked journal", "10.1/p": "preprint or other non-journal item", "10.1/c": "preprint or other non-journal item",
       "10.1/k": "already in your collection", "Deep Learning the City: Quantifying Urban Perception": "already in your collection",
     });
   });

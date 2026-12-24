@@ -44,7 +44,8 @@ export const BUDGET_DEFAULTS = { runCapUsd: 5, monthlyBudgetUsd: 30, warnAtFract
 export const RUN_DEFAULTS = {
   papersPerRun: 10,
   papersPerRunOptions: [5, 10, 15, 20],
-  maxCandidates: 300,
+  /** Papers screened per run. Raised from the spec's 300 by the user (2026-12-24) after the recall validation. */
+  maxCandidates: 500,
 } as const;
 
 /** Agent-call defaults. */

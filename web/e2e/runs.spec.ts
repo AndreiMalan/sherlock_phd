@@ -17,7 +17,7 @@ test("run a search in sample mode, see the ranked papers, give feedback and filt
 
   const progress = page.getByRole("region", { name: "Run progress" });
   await expect(progress.getByRole("heading", { name: "Your ranked papers are ready" })).toBeVisible({ timeout: 60_000 });
-  await expect(progress.getByText(/24 papers found · 22 candidates screened/)).toBeVisible();
+  await expect(progress.getByText(/24 papers found · 23 candidates screened/)).toBeVisible();
   await progress.getByRole("link", { name: "See top 10" }).click();
 
   await expect(page.getByRole("heading", { name: "Top 10 papers" })).toBeVisible();
@@ -37,9 +37,8 @@ test("run a search in sample mode, see the ranked papers, give feedback and filt
   const openOnly = page.getByRole("region", { name: "Top papers" }).getByRole("article");
   for (const card of await openOnly.all()) await expect(card.getByText("Open access")).toBeVisible();
 
-  await page.getByText(/Set aside \(2\)/).click();
+  await page.getByText(/Set aside \(1\)/).click();
   await expect(page.getByRole("heading", { name: /retracted \(1\)/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /not a journal article \(1\)/i })).toBeVisible();
 });
 
 test("save a paper to the Library, add a note, and remove it", async ({ page }) => {

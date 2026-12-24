@@ -4,7 +4,23 @@ import { sameTitle } from "@/lib/seeds/titles";
 import type { FoundPaper } from "./types";
 
 /** Why a paper was set aside before screening. */
-export type SetAsideReason = "retracted" | "suspected hijacked journal" | "not a journal article" | "already in your collection";
+export type SetAsideReason = "retracted" | "suspected hijacked journal" | "preprint or other non-journal item" | "already in your collection";
+
+/** Where a paper was published, for ranking: a journal, a conference, or neither (not ranked). */
+export type VenueKind = "journal" | "conference" | null;
+
+/**
+ * Journal articles (journal or unknown venue) and conference papers are ranked; preprints and
+ * repository postings (arXiv, Zenodo, SSRN), datasets, theses and the like are not.
+ */
+export function venueKind(p: { type: string | null; venueType: string | null }): VenueKind {
+  const type = p.type ?? "";
+  if (p.venueType === "repository") return null;
+  if ((PREFILTER_DEFAULTS.conferenceTypes as readonly string[]).includes(type)) return "conference";
+  if (!(PREFILTER_DEFAULTS.journalTypes as readonly string[]).includes(type)) return null;
+  if (p.venueType === null || p.venueType === "journal") return "journal";
+  return p.venueType === "conference" ? "conference" : null;
+}
 
 /** Prefilter result: papers to screen (best first) and papers set aside, with reasons. */
 export type PrefilterResult = {
@@ -62,8 +78,8 @@ export function prefilter(
       ? "retracted"
       : paper.suspectHijacked
         ? "suspected hijacked journal"
-        : !(PREFILTER_DEFAULTS.rankedTypes as readonly string[]).includes(paper.type ?? "") || (paper.venueType !== null && paper.venueType !== "journal")
-          ? "not a journal article"
+        : venueKind(paper) === null
+          ? "preprint or other non-journal item"
           : (paper.doi && knownDois.has(paper.doi)) || knownTitles.some((t) => sameTitle(t, paper.title))
             ? "already in your collection"
             : null;
