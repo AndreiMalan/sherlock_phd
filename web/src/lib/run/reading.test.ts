@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { AgentError } from "@/lib/agents/errors";
 import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
-import { sampleReaderAnswer } from "@/lib/agents/test-answers";
+import { fixtureAnswer, sampleReaderAnswer } from "@/lib/agents/test-answers";
 import { createDb, type Db } from "@/lib/db/client";
 import { scanFolder } from "@/lib/fulltext/scan";
 import { fulltextFile, getFulltext } from "@/lib/fulltext/store";
@@ -35,6 +35,7 @@ function runner(failFor: string[] = []): AgentRunner & { reads: string[] } {
   const r = {
     mode: "live" as const, reads: [] as string[],
     async run<T>(call: StructuredCall<T>): Promise<T> {
+      if (!["screener", "reader"].includes(call.agent)) return fixtureAnswer<T>(call.agent);
       if (call.agent === "reader") {
         const title = /<title>(.*?)<\/title>/.exec(call.user)![1];
         r.reads.push(`${title}|${call.user.includes('basis="fulltext"') ? "full" : "abstract"}`);

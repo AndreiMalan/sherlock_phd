@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { BudgetExceededError } from "@/lib/agents/errors";
-import { sampleReaderAnswer } from "@/lib/agents/test-answers";
+import { fixtureAnswer, sampleReaderAnswer } from "@/lib/agents/test-answers";
 import type { AgentRunner, StructuredCall } from "@/lib/agents/runner";
 import { createDb, type Db } from "@/lib/db/client";
 import { journals, runs } from "@/lib/db/schema";
@@ -63,6 +63,7 @@ function runner(hook?: (n: number) => void): AgentRunner & { calls: number; read
   const r = {
     mode: "live" as const, calls: 0, reads: 0,
     async run<T>(call: StructuredCall<T>): Promise<T> {
+      if (!["screener", "reader"].includes(call.agent)) return fixtureAnswer<T>(call.agent);
       if (call.agent === "reader") {
         r.reads++;
         return sampleReaderAnswer() as T;
@@ -129,7 +130,9 @@ describe("a full run", () => {
     expect(est.screenUsd).toBeLessThan(0.5);
     expect(est.readUsd).toBeGreaterThan(est.screenUsd); // Opus reading the top 10 dominates
     expect(est.readUsd).toBeLessThan(4);
-    expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd, 10);
+    expect(est.ideasUsd).toBeGreaterThan(0); // synthesis + ideas + up to 3 contrarian rounds
+    expect(est.ideasUsd).toBeLessThan(3);
+    expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd + est.ideasUsd, 10);
 
     const oa = source("openalex", corpus);
     const deps = { sources: [oa], inactive: [], now };
@@ -206,7 +209,7 @@ describe("feedback in the Screener prompt", () => {
     const r: AgentRunner = {
       mode: "live",
       async run<T>(call: StructuredCall<T>) {
-        if (call.agent === "reader") return sampleReaderAnswer() as T;
+        if (call.agent !== "screener") return (call.agent === "reader" ? sampleReaderAnswer() : fixtureAnswer(call.agent)) as T;
         system = call.system;
         return { ratings: [] } as T;
       },

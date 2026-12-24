@@ -23,3 +23,6 @@ export const FSEGA_FIELD_POINTS: Record<string, number> = { InfoEconomics: 3, "C
 
 /** Relevance comes from the Screener on a 0–45 scale. */
 export const RELEVANCE_MAX = 45;
+
+/** Idea score weights (spec §6.3): sum 100; each sub-score 0–10 from the Contrarian's last review. */
+export const IDEA_WEIGHTS = { gapStrength: 30, novelty: 25, feasibility: 25, profileFit: 20 } as const;
