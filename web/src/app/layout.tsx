@@ -5,6 +5,13 @@ import "./globals.css";
 
 export const metadata: Metadata = { title: "Sherlock", description: "PhD research assistant" };
 
+/**
+ * Longest a request (and the background work it starts with after()) may run online, in seconds:
+ * Vercel's Hobby limit. Runs fit by working in slices (RUN_LIMITS.hostedSliceMs). A literal
+ * because Next reads it at build time.
+ */
+export const maxDuration = 300;
+
 /** Root layout: sticky translucent header with top tabs. */
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

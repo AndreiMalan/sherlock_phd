@@ -54,13 +54,23 @@ export type RunStats = ReadingStats & IdeaStats & Partial<RadarStats> & {
   candidates?: number;
   overLimit?: number;
   unrated?: number;
+  /** Times a dead worker's step was taken over, per step (online safety limit, RUN_LIMITS.maxTakeovers). */
+  takeovers?: { step: string; count: number };
 };
 
 /**
  * What a run needs from the outside world (lets tests pass fakes). Without `fulltext`, no folder
  * is scanned and nothing is downloaded: every paper is read from its abstract.
  */
-export type RunDeps = { runner: AgentRunner; sources: Source[]; fulltext?: FulltextDeps; radarFeeds?: FeedLoader; now?: () => Date };
+export type RunDeps = {
+  runner: AgentRunner;
+  sources: Source[];
+  fulltext?: FulltextDeps;
+  radarFeeds?: FeedLoader;
+  now?: () => Date;
+  /** Online: stop at the next checkpoint after this long and leave the run queued for the next slice. */
+  sliceMs?: number;
+};
 
 /** A run cannot start (missing profile, another run in progress, no sources…). */
 export class RunInputError extends Error {
@@ -155,13 +165,13 @@ export async function lastDigestAt(db: Db): Promise<Date | null> {
   return row?.at ?? null;
 }
 
-/** True when a run is in progress (a live worker, not a dead one). */
+/** True when a run is in progress: a live worker, or a run between two slices (not a dead one). */
 async function runInProgress(db: Db, now: Date): Promise<boolean> {
   const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
   const [row] = await db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.status, "running"), sql`${runs.heartbeatAt} >= ${stale}`))
+    .where(and(inArray(runs.status, ["running", "queued"]), sql`${runs.heartbeatAt} >= ${stale}`))
     .limit(1);
   return Boolean(row);
 }
@@ -210,6 +220,7 @@ export async function requestStop(db: Db, runId: string): Promise<void> {
  */
 async function claimRun(db: Db, runId: string, now: Date): Promise<boolean> {
   const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
+  const [before] = await db.select({ status: runs.status, step: runs.step, stats: runs.stats }).from(runs).where(eq(runs.id, runId));
   const claimed = await db
     .update(runs)
     .set({ status: "running", heartbeatAt: now, stopRequested: false, message: null })
@@ -223,16 +234,41 @@ async function claimRun(db: Db, runId: string, now: Date): Promise<boolean> {
       ),
     )
     .returning({ id: runs.id });
-  return claimed.length === 1;
+  if (claimed.length !== 1) return false;
+  if (before?.status === "running") return noteTakeover(db, runId, before.step, before.stats as RunStats);
+  return true;
+}
+
+/**
+ * A dead worker's run was just taken over: count it for the step. When the same step has died
+ * `RUN_LIMITS.maxTakeovers` times (online it may not fit the time limit), pause instead of paying
+ * for it again. Returns whether to go on.
+ */
+async function noteTakeover(db: Db, runId: string, step: string, stats: RunStats): Promise<boolean> {
+  const count = stats.takeovers?.step === step ? stats.takeovers.count + 1 : 1;
+  await mergeStats(db, runId, { takeovers: { step, count } });
+  if (count <= RUN_LIMITS.maxTakeovers) return true;
+  await db
+    .update(runs)
+    .set({
+      status: "paused",
+      message: `The step "${step}" stopped ${count} times before finishing (it may take longer than the server allows). Resume to try once more, or run it in Sherlock on your computer.`,
+    })
+    .where(eq(runs.id, runId));
+  await mergeStats(db, runId, { takeovers: { step, count: 0 } });
+  return false;
 }
 
 /** Thrown inside a step when the user pressed Stop. */
 class StopRequested extends Error {}
 
+/** Thrown at a checkpoint when this slice's time is up (online); the run waits for the next slice. */
+class SliceEnded extends Error {}
+
 /**
- * Run the remaining steps of a run until it finishes, the user stops it, or it pauses
- * (budget reached, errors). Safe to call again to resume: finished work is never repeated.
- * Returns the status it ended in.
+ * Run the remaining steps of a run until it finishes, the user stops it, it pauses (budget
+ * reached, errors) or, online, its time slice ends (status "queued": resume it again). Safe to
+ * call again to resume: finished work is never repeated. Returns the status it ended in.
  */
 export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<RunStatus> {
   const now = () => deps.now?.() ?? new Date();
@@ -240,8 +276,11 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
     const [row] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId));
     return (row?.status as RunStatus) ?? "done";
   }
+  const startedMs = now().getTime();
+  /** True once this slice's time is up (only online, where deps.sliceMs is set). */
+  const sliceOver = () => deps.sliceMs !== undefined && now().getTime() - startedMs >= deps.sliceMs;
 
-  /** Record progress (also the heartbeat) and honour Stop. */
+  /** Record progress (also the heartbeat), honour Stop, and end the slice when its time is up. */
   const checkpoint = async (progress?: { done: number; total: number }) => {
     const [row] = await db
       .update(runs)
@@ -249,6 +288,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       .where(eq(runs.id, runId))
       .returning({ stop: runs.stopRequested });
     if (row?.stop) throw new StopRequested();
+    if (sliceOver()) throw new SliceEnded();
   };
 
   try {
@@ -256,6 +296,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       const [run] = await db.select().from(runs).where(eq(runs.id, runId));
       const step = run.step as RunStep;
       if (step === "done") break;
+      if (sliceOver()) throw new SliceEnded();
       const next = nextStep(step, run.kind as RunKind);
       if (step === "search") await stepSearch(db, run, deps, checkpoint);
       else if (step === "select") await stepSelect(db, run);
@@ -271,6 +312,10 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
     await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));
     return "done";
   } catch (e) {
+    if (e instanceof SliceEnded) {
+      await db.update(runs).set({ status: "queued", heartbeatAt: now() }).where(eq(runs.id, runId));
+      return "queued";
+    }
     if (e instanceof StopRequested) {
       await db.update(runs).set({ status: "stopped", stopRequested: false, message: "Stopped. Resume to continue where it left off." }).where(eq(runs.id, runId));
       return "stopped";
@@ -512,4 +557,24 @@ async function stepRank(db: Db, run: RunRow, currentYear: number): Promise<void>
     }
   });
   await mergeStats(db, run.id, { unrated: rows.filter((r) => r.relevance === null).length });
+}
+
+/**
+ * Does this run need a worker to continue it? A run between slices (queued after having started)
+ * or one whose worker died. Online, the progress poll and the Cron push such runs on.
+ */
+export function needsPush(run: { status: string; heartbeatAt: Date | null }, now: Date): boolean {
+  if (run.status === "queued") return true;
+  return run.status === "running" && (!run.heartbeatAt || now.getTime() - run.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
+}
+
+/** The most recent run that needs a worker (see needsPush), or null. */
+export async function runToPush(db: Db, now: Date): Promise<string | null> {
+  const rows = await db
+    .select({ id: runs.id, status: runs.status, heartbeatAt: runs.heartbeatAt })
+    .from(runs)
+    .where(inArray(runs.status, ["queued", "running"]))
+    .orderBy(desc(runs.createdAt))
+    .limit(5);
+  return rows.find((r) => needsPush(r, now))?.id ?? null;
 }

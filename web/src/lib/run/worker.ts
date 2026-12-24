@@ -1,4 +1,5 @@
 import { getRunner } from "@/lib/agents/runner";
+import { RUN_LIMITS } from "@/lib/config/run";
 import { isHosted, resolveDataPath, type Env } from "@/lib/config/env";
 import type { Db } from "@/lib/db/client";
 import { feedLoaderFor } from "@/lib/radar/refresh";
@@ -30,10 +31,14 @@ export function fulltextDepsFromEnv(env: Env): FulltextDeps {
   };
 }
 
-/** Real dependencies for a run: the configured Claude runner, search sources, full-text access and Radar feeds. */
+/** Real dependencies for a run: the configured Claude runner, search sources, full-text access, Radar feeds and (online) the slice length. */
 export function runDepsFromEnv(db: Db, env: Env): RunDeps & { inactive: InactiveSource[] } {
   const { sources, inactive } = activeSources(env);
-  return { runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env), radarFeeds: feedLoaderFor(env) };
+  return {
+    runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env), radarFeeds: feedLoaderFor(env),
+    // Online, runs work in time slices that fit the function time limit.
+    sliceMs: isHosted(env) ? RUN_LIMITS.hostedSliceMs : undefined,
+  };
 }
 
 /**

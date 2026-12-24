@@ -72,6 +72,14 @@ export const RUN_LIMITS = {
   defaultYears: 5,
   /** Papers written to the database per statement. */
   insertChunk: 200,
+  /**
+   * Online, a run works in slices: after this long it stops at the next checkpoint and waits to be
+   * resumed (by the progress poll or the Cron), so each slice fits the platform's time limit
+   * (maxDuration 300 s in app/layout.tsx) with room for one long Claude call.
+   */
+  hostedSliceMs: 120_000,
+  /** A step whose worker died this many times in a row is paused instead of retried (it may not fit the time limit). */
+  maxTakeovers: 2,
 } as const;
 
 /** Screener agent settings (spec §5.2: Haiku, relevance 0–45 and a one-line reason per abstract). */

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { isHosted, loadEnv } from "@/lib/config/env";
+import { HOSTED_ONLY_LOCAL, isHosted, loadEnv } from "@/lib/config/env";
 import { lockConfig } from "@/lib/auth/session";
 import { lockAction } from "@/app/unlock/actions";
 import { getDb } from "@/lib/db/client";
@@ -74,7 +74,7 @@ async function JcrCard() {
           ? `${jcr.imported.toLocaleString()} rows from ${jcr.file}, imported ${new Date(jcr.at).toLocaleString()}.`
           : "Not imported yet. Import once to enable journal-quality scoring."}
       </p>
-      <JcrImportForm />
+      {isHosted(loadEnv()) ? <p className="text-sm text-mute">{HOSTED_ONLY_LOCAL}</p> : <JcrImportForm />}
     </section>
   );
 }
