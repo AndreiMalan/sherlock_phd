@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { loadEnv } from "@/lib/config/env";
+import { isHosted, loadEnv } from "@/lib/config/env";
+import { lockConfig } from "@/lib/auth/session";
+import { lockAction } from "@/app/unlock/actions";
 import { getDb } from "@/lib/db/client";
 import { getKeyStatuses, requiredKeysReady } from "@/lib/settings/key-status";
 import { getSetting } from "@/lib/settings/store";
@@ -123,6 +125,28 @@ async function ProfileCard() {
   );
 }
 
+/** Password lock status (spec C6), with a button that signs this browser out. */
+async function LockCard() {
+  await connection();
+  const env = loadEnv();
+  const cfg = lockConfig(env);
+  let text: string;
+  if (!cfg.on) text = isHosted(env) ? "Warning: Sherlock is online without a password. Set APP_PASSWORD and SESSION_SECRET in Vercel." : "No password. Only needed when Sherlock is online.";
+  else if ("misconfigured" in cfg) text = cfg.misconfigured;
+  else text = "Sherlock asks for your password once per browser.";
+  return (
+    <section className={CARD}>
+      <h2 className="text-lg font-semibold">Password lock</h2>
+      <p className={`mt-1 text-sm ${cfg.on && !("misconfigured" in cfg) ? "text-mute" : isHosted(env) ? "text-bad" : "text-mute"}`}>{text}</p>
+      {cfg.on && !("misconfigured" in cfg) && (
+        <form action={lockAction} className="mt-4">
+          <button className="rounded-full border border-line px-5 py-2 text-sm font-semibold">Lock Sherlock</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** Loading placeholder matching card size. */
 function CardSkeleton() {
   return <div className={`${CARD} h-40 animate-pulse`} aria-hidden />;
@@ -144,6 +168,9 @@ export default function SettingsPage() {
       </Suspense>
       <Suspense fallback={<CardSkeleton />}>
         <BudgetCard />
+      </Suspense>
+      <Suspense fallback={<CardSkeleton />}>
+        <LockCard />
       </Suspense>
     </div>
   );
