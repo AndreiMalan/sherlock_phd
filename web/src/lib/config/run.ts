@@ -1,4 +1,4 @@
-import { RUN_DEFAULTS } from "./models";
+import { MODEL_ROLES, RUN_DEFAULTS } from "./models";
 
 /** Network and run tunables for Phase 3 (spec §4, §8, §9). */
 export const SOURCE_DEFAULTS = {
@@ -46,3 +46,23 @@ export const PREFILTER_DEFAULTS = {
 
 /** Run-wide limits (re-exported from the spec defaults in models.ts). */
 export const RUN_LIMITS = { maxCandidates: RUN_DEFAULTS.maxCandidates } as const;
+
+/** Screener agent settings (spec §5.2: Haiku, relevance 0–45 and a one-line reason per abstract). */
+export const SCREENER = {
+  agent: "screener",
+  model: MODEL_ROLES.screener,
+  /** Low effort: rating abstracts against a rubric needs little reasoning, and it keeps cost down. */
+  effort: "low",
+  /** Papers per call. */
+  batchSize: 20,
+  /** Output budget per call, including adaptive thinking (20 ratings ≈ 1.5K tokens of JSON). */
+  maxTokens: 8_000,
+  /** Abstract characters sent per paper (long abstracts are cut). */
+  abstractChars: 1_800,
+  /** Liked and disliked examples shown, per side. */
+  examplesPerSide: 6,
+  /** Abstract characters per feedback example. */
+  exampleAbstractChars: 300,
+  /** Words allowed in a reason. */
+  reasonWords: 30,
+} as const;

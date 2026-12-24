@@ -17,7 +17,7 @@ export const JOURNAL_POINTS = {
 
 /**
  * Points per FSEGA category (the user's faculty classification in the JCR file).
- * Default assumption: InfoEconomics (business informatics) is the home field. Confirm with the user.
+ * InfoEconomics (business informatics) is the home field; order confirmed by the user 2026-12-24.
  */
 export const FSEGA_FIELD_POINTS: Record<string, number> = { InfoEconomics: 3, "Core ECO": 2, Connex: 1 };
 

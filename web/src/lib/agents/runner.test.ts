@@ -79,6 +79,15 @@ describe("createClaudeRunner", () => {
     expect(await runSpendUsd(db, "run-1")).toBeCloseTo(4, 5); // 1M input tokens of Opus
   });
 
+  it("sends no fallback to Haiku (it has none) and caches the system prompt when asked", async () => {
+    const { client, calls } = fakeClient({ model: "claude-haiku-5-5" });
+    await createClaudeRunner(db, client).run(call({ model: "claude-haiku-5-5", cacheSystem: true }));
+    const p = calls[0];
+    expect(p).not.toHaveProperty("fallbacks");
+    expect(p).not.toHaveProperty("betas");
+    expect(p.system).toEqual([{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }]);
+  });
+
   it("does not call Claude when the budget would be exceeded", async () => {
     await saveBudgetSettings(db, { runCapUsd: 1, monthlyBudgetUsd: 30, warnAtFraction: 0.8 });
     const { client, calls } = fakeClient({});

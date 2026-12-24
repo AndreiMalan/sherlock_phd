@@ -1,0 +1,104 @@
+{
+ "ratings": [
+  {
+   "ref": "P1",
+   "relevance": 44,
+   "reason": "SAMPLE (fixture). Directly on street-view imagery and perception, with a segmentation pipeline the researcher could reuse."
+  },
+  {
+   "ref": "P2",
+   "relevance": 41,
+   "reason": "SAMPLE (fixture). Uses street-level imagery to predict housing prices, matching a core concept and outcome."
+  },
+  {
+   "ref": "P3",
+   "relevance": 38,
+   "reason": "SAMPLE (fixture). Satellite and street-view fusion for socio-economic mapping; close to the planned extension."
+  },
+  {
+   "ref": "P4",
+   "relevance": 33,
+   "reason": "SAMPLE (fixture). Core concept, but the setting is rural road safety rather than urban socio-economics."
+  },
+  {
+   "ref": "P5",
+   "relevance": 26,
+   "reason": "SAMPLE (fixture). Related: urban green space measured from remote sensing, useful background."
+  },
+  {
+   "ref": "P6",
+   "relevance": 8,
+   "reason": "SAMPLE (fixture). Mentions deep learning on images, but the question is indoor scene parsing (an exclusion)."
+  },
+  {
+   "ref": "P7",
+   "relevance": 14,
+   "reason": "SAMPLE (fixture). Tangential: urban mobility from GPS traces shares only the city context."
+  },
+  {
+   "ref": "P8",
+   "relevance": 44,
+   "reason": "SAMPLE (fixture). Directly on street-view imagery and perception, with a segmentation pipeline the researcher could reuse."
+  },
+  {
+   "ref": "P9",
+   "relevance": 41,
+   "reason": "SAMPLE (fixture). Uses street-level imagery to predict housing prices, matching a core concept and outcome."
+  },
+  {
+   "ref": "P10",
+   "relevance": 38,
+   "reason": "SAMPLE (fixture). Satellite and street-view fusion for socio-economic mapping; close to the planned extension."
+  },
+  {
+   "ref": "P11",
+   "relevance": 33,
+   "reason": "SAMPLE (fixture). Core concept, but the setting is rural road safety rather than urban socio-economics."
+  },
+  {
+   "ref": "P12",
+   "relevance": 26,
+   "reason": "SAMPLE (fixture). Related: urban green space measured from remote sensing, useful background."
+  },
+  {
+   "ref": "P13",
+   "relevance": 8,
+   "reason": "SAMPLE (fixture). Mentions deep learning on images, but the question is indoor scene parsing (an exclusion)."
+  },
+  {
+   "ref": "P14",
+   "relevance": 14,
+   "reason": "SAMPLE (fixture). Tangential: urban mobility from GPS traces shares only the city context."
+  },
+  {
+   "ref": "P15",
+   "relevance": 44,
+   "reason": "SAMPLE (fixture). Directly on street-view imagery and perception, with a segmentation pipeline the researcher could reuse."
+  },
+  {
+   "ref": "P16",
+   "relevance": 41,
+   "reason": "SAMPLE (fixture). Uses street-level imagery to predict housing prices, matching a core concept and outcome."
+  },
+  {
+   "ref": "P17",
+   "relevance": 38,
+   "reason": "SAMPLE (fixture). Satellite and street-view fusion for socio-economic mapping; close to the planned extension."
+  },
+  {
+   "ref": "P18",
+   "relevance": 33,
+   "reason": "SAMPLE (fixture). Core concept, but the setting is rural road safety rather than urban socio-economics."
+  },
+  {
+   "ref": "P19",
+   "relevance": 26,
+   "reason": "SAMPLE (fixture). Related: urban green space measured from remote sensing, useful background."
+  },
+  {
+   "ref": "P20",
+   "relevance": 8,
+   "reason": "SAMPLE (fixture). Mentions deep learning on images, but the question is indoor scene parsing (an exclusion)."
+  }
+ ]
+}

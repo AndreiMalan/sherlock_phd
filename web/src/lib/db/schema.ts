@@ -1,4 +1,4 @@
-import { pgTable, text, real, integer, serial, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, real, integer, serial, smallint, timestamp, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** One row per journal per WoS category, as in the JCR export. */
 export const journals = pgTable(
@@ -61,6 +61,26 @@ export const themeProfiles = pgTable("theme_profiles", {
   builtAt: timestamp("built_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The user's 👍/👎 on papers, per theme. Liked and disliked papers become examples in the
+ * Screener prompt (spec §5.3). `paperKey` is the DOI, or "title:" + normalized title without one.
+ */
+export const feedback = pgTable(
+  "feedback",
+  {
+    id: serial("id").primaryKey(),
+    theme: text("theme").notNull(),
+    paperKey: text("paper_key").notNull(),
+    title: text("title").notNull(),
+    abstract: text("abstract"),
+    /** 1 = 👍, -1 = 👎. Clearing a vote deletes the row. */
+    vote: smallint("vote").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("feedback_theme_paper_idx").on(t.theme, t.paperKey)],
+);
 
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
