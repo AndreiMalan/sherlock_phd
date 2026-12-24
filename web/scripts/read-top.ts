@@ -49,7 +49,7 @@ async function main() {
     if (!a) continue;
     console.log(`   basis ${a.basis}; pages read ${a.pagesRead ?? "-"}; findings ${a.keyFindings.length}; limitations ${a.limitations.length}; dropped ${a.droppedClaims}; gaps ${a.matchedGaps.join(" | ") || "-"}`);
     console.log(`   summary: ${a.summary[0]?.slice(0, 240)}…`);
-    for (const f of a.keyFindings.slice(0, 2)) console.log(`   - ${f.finding.slice(0, 140)} [p. ${f.page}] “${f.quote?.slice(0, 100)}”`);
+    for (const f of a.keyFindings.slice(0, 2)) console.log(`   - ${f.finding.slice(0, 140)}${f.page !== null ? ` [p. ${f.page}]` : ""}${f.quote ? ` “${f.quote.slice(0, 100)}”` : ""}`);
   }
 }
 

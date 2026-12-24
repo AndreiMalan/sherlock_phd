@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { createDb, type Db } from "@/lib/db/client";
 import { papers } from "@/lib/db/schema";
+import { FULLTEXT_LIMITS } from "@/lib/config/fulltext";
 import { makePdf } from "@/lib/seeds/test-pdf";
 import { downloadPdf, fetchOpenAccess } from "./download";
 import { getFulltext, saveFulltext } from "./store";
@@ -61,6 +62,37 @@ describe("downloadPdf", () => {
     expect(await downloadPdf("file:///etc/passwd", { fetchImpl: impl })).toEqual({ problem: "not a web link" });
     expect(await downloadPdf("not a url", { fetchImpl: impl })).toEqual({ problem: "invalid link" });
     expect(seen.length).toBe(before);
+  });
+
+  it("checks every redirect hop: follows to a PDF, never into the proxy, and stops redirect loops", async () => {
+    const to = (location: string) => () => new Response(null, { status: 302, headers: { location } });
+    const { impl, seen } = fakeFetch({
+      "https://doi.example/ok": to("https://ok.org/p.pdf"),
+      "https://doi.example/relative": to("/files/p.pdf"),
+      "https://doi.example/files/": pdfResponse,
+      "https://doi.example/proxy": to("https://login.proxy.library.ro/login?url=x"),
+      "https://loop.org/": to("https://loop.org/again"),
+      "https://ok.org/": pdfResponse,
+    });
+    expect(await downloadPdf("https://doi.example/ok", { fetchImpl: impl })).toHaveProperty("bytes");
+    expect(await downloadPdf("https://doi.example/relative", { fetchImpl: impl })).toHaveProperty("bytes");
+    expect(await downloadPdf("https://doi.example/proxy", { fetchImpl: impl, blockedHosts: ["proxy.library.ro"] })).toMatchObject({ problem: /never fetched/ });
+    expect(seen.some((u) => u.includes("proxy.library.ro"))).toBe(false);
+    expect(await downloadPdf("https://loop.org/start", { fetchImpl: impl })).toEqual({ problem: "too many redirects" });
+  });
+
+  it("stops reading a body without a size header once it passes the limit", async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        sent++;
+        c.enqueue(chunk);
+      },
+    });
+    const impl = (async () => new Response(endless)) as typeof fetch;
+    expect(await downloadPdf("https://huge.org/p.pdf", { fetchImpl: impl })).toEqual({ problem: "file too large" });
+    expect(sent).toBeLessThan(FULLTEXT_LIMITS.maxBytes / chunk.length + 5);
   });
 });
 

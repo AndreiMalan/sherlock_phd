@@ -2,7 +2,7 @@
 
 Finds, ranks and reads the newest literature for two themes (computational urbanism; AI orchestration), then turns recurring gaps into article ideas. Design: [`docs/superpowers/specs/2026-12-24-sherlock-design.md`](../docs/superpowers/specs/2026-12-24-sherlock-design.md).
 
-Phase 1 (current): app shell, Settings (API-key status, JCR journal data, budget). Searching and reading arrive in phases 3–4.
+Built so far (phases 1–4): Settings (keys, JCR, budget), research profiles, search runs with ranking, and full-text reading of the top papers. Gaps, ideas, Radar and the weekly digest arrive in phases 5–6.
 
 ## What Sherlock never does
 
@@ -63,12 +63,21 @@ From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts
 - CLI: `npx tsx --env-file=.env.local scripts/estimate-run.ts both` (cost only), `scripts/run.ts both` (a real run), `scripts/validate-search.ts --cache=name` (search recall against your seed papers, no Claude cost).
 - Typical cost: a Both run was $0.04 of Claude and ~$0.05 of OpenAlex's free daily $1.
 
+## Reading the top papers (Phase 4)
+- After ranking, a run gets each top paper's full text: **your PDF** in `Full_text_articles/` first, else an **open-access PDF** (OpenAlex link, then Unpaywall). Links are downloaded only when they really are PDFs; redirects are checked at every hop and the library proxy is never contacted.
+- The **Reader** (Opus) analyses each paper once (cached): summary, why it matters for your gaps, study at a glance, key findings and limitations with page and quote, and a citation sentence. Every quote is checked against the PDF text; claims whose quote is not found are dropped. Without a PDF the analysis uses the abstract and is labelled *abstract only · lower confidence*.
+- **Paywalled paper?** On its page, **Download via BCU** opens the library link in your own browser (set `LIBRARY_PROXY_PREFIX` in `.env.local`, e.g. your library's `…/login?url=`; without it the button opens the publisher page). Copy the PDF into `Full_text_articles/`, then **Library → Scan folder**: it is matched by DOI or title and the paper is re-read from the full text. PDFs Sherlock cannot match wait in **Unmatched PDFs**, where you pick the paper.
+- **Papers** shows a chip per paper (*Read from full text* / *Abstract only*) and a **Full text** filter; each title opens the **Paper detail** page with Open PDF and BibTeX.
+- Cost: about $0.12 per paper read (live check: 2 papers for $0.24), so ~$1–1.50 for a top 10. The run estimate includes it.
+- CLI: `npx tsx --env-file=.env.local scripts/read-top.ts --count=2` reads the top K of the latest run.
+
 ## Data locations
 
 | What | Where | In git? |
 |---|---|---|
 | Local database | `web/.data/pglite/` | no |
 | Your PDFs | `../Full_text_articles/` | no |
+| Downloaded open-access PDFs | `web/.data/fulltext/` | no |
 | JCR file, papers, LaTeX | `../` | no |
 
 ## Development

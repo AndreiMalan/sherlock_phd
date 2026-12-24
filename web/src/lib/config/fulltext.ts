@@ -10,6 +10,8 @@ export const FULLTEXT_LIMITS = {
   unmatchedTextChars: 6_000,
   /** Abort a PDF download after this long. */
   downloadTimeoutMs: 45_000,
+  /** Redirects followed for one PDF link (each hop is checked against the blocked hosts). */
+  maxRedirects: 5,
   /** Where downloaded open-access PDFs are kept (gitignored, inside the web app). */
   storeDir: ".data/fulltext",
 } as const;

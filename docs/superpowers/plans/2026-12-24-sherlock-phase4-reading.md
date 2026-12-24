@@ -47,4 +47,18 @@ scan button / run → match by DOI|title → fulltexts, or unmatched_pdfs tray �
 7. e2e (fixture), live check on a few papers, Review, QA, Retro.
 
 ## Deviations
-(recorded during implementation)
+- **Run papers carry a `note`** (migration 0007): why a top paper has no full text or could not be analysed, shown on cards and the detail page.
+- **Reader output is streamed** (Task 1), because non-streaming calls with large `max_tokens` are refused by the SDK.
+- **"Connected to" on the detail page** shows only the user's matched gaps; links to related Library papers come with Phase 5 (gap/idea graph).
+- **Unmatched tray lives in the Library** ("Your PDFs" with Scan folder), not on the Papers tab; manual-match choices are saved papers plus recent runs' top N.
+- **Downloads follow redirects by hand** (review fix): every hop is checked against blocked hosts, max 5 hops; bodies are streamed with the size cap enforced.
+- **Tabs render inside Suspense** in the root layout: the dynamic `/papers/[id]` route makes `usePathname` request-time under Cache Components.
+- **Known limitation:** unpdf's bundled pdf.js has no CMap files, so PDFs with some CID fonts log a font warning; text extraction still worked in the live check (22 of 24 pages sent to the Reader).
+- **Live check** (2026-12-24, `scripts/read-top.ts --count=2`): $0.24 for two papers (one open-access full text: 6 findings, 1 claim dropped; one abstract-only after its OA link returned a web page). Estimate shown: ≤ $0.57.
+
+## Review, QA, Retro
+- **Review:** 8.5/10 → fixed both notes (redirect hops and streamed size cap, C1) → 9.5/10 APPROVED.
+- **QA:** PASS. 235 unit tests (98% lines, 88.8% branches overall; Phase 4 modules 90–100% lines), 6 Playwright tests in fixture mode (detail page, BibTeX, manual PDF match, full-text filter, PDF route), lint and production build clean.
+- **Retro.** Built: runs now fetch legal full texts (folder first, then open access) and the Reader produces a quote-checked analysis per top paper, shown on a new Paper detail page with PDF, BibTeX and a library link. Went well: the step machine absorbed two new steps unchanged; quote verification caught a real unsupported claim in the live check; Reader cost came in at half the estimate. Rework: shell heredocs ate backslashes twice (use the Write/Edit tools for code with escapes); the tray status vanished on revalidation (state must live above revalidated lists); the dynamic route surfaced the `usePathname`/Suspense rule.
+- **Decision:** open-access downloads follow redirects manually and check every hop; the library proxy is link-only. Reader reads each paper once; re-read only when a new PDF arrives.
+- **Pipeline improvement:** add "redirects and network hops" to the Review checklist for any code that fetches URLs from third-party metadata.

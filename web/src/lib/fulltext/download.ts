@@ -23,30 +23,73 @@ export type DownloadOptions = {
  * time-limited, and the bytes must start with %PDF (many "PDF links" return an HTML page).
  */
 export async function downloadPdf(url: string, opts: DownloadOptions = {}): Promise<{ bytes: Uint8Array } | { problem: string }> {
+  const signal = AbortSignal.timeout(FULLTEXT_LIMITS.downloadTimeoutMs);
+  let current = url;
+  try {
+    // Redirects are followed by hand so every hop is checked: an open-access link must never
+    // lead Sherlock into the library proxy or off the web (spec C1).
+    for (let hop = 0; ; hop++) {
+      const problem = refuse(current, opts.blockedHosts ?? []);
+      if (problem) return { problem };
+      const res = await (opts.fetchImpl ?? fetch)(current, {
+        headers: { "User-Agent": SOURCE_DEFAULTS.userAgent, Accept: "application/pdf" },
+        signal,
+        redirect: "manual",
+      });
+      const location = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && location) {
+        if (hop >= FULLTEXT_LIMITS.maxRedirects) return { problem: "too many redirects" };
+        current = new URL(location, current).toString();
+        continue;
+      }
+      if (!res.ok) return { problem: `HTTP ${res.status} from ${safeWhere(current)}` };
+      const bytes = await readCapped(res, FULLTEXT_LIMITS.maxBytes);
+      if (!bytes) return { problem: "file too large" };
+      if (!isPdf(bytes)) return { problem: `${safeWhere(current)} returned a web page, not a PDF` };
+      return { bytes };
+    }
+  } catch (e) {
+    return { problem: e instanceof Error && e.name === "TimeoutError" ? "download timed out" : "download failed" };
+  }
+}
+
+/** Why a URL must not be fetched (not http(s), or a blocked host), or null if it may be. */
+function refuse(url: string, blockedHosts: string[]): string | null {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
-    return { problem: "invalid link" };
+    return "invalid link";
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") return { problem: "not a web link" };
-  if ((opts.blockedHosts ?? []).some((h) => h && (u.hostname === h || u.hostname.endsWith(`.${h}`)))) return { problem: "library proxy links are never fetched automatically" };
-  try {
-    const res = await (opts.fetchImpl ?? fetch)(u, {
-      headers: { "User-Agent": SOURCE_DEFAULTS.userAgent, Accept: "application/pdf" },
-      signal: AbortSignal.timeout(FULLTEXT_LIMITS.downloadTimeoutMs),
-      redirect: "follow",
-    });
-    if (!res.ok) return { problem: `HTTP ${res.status} from ${safeWhere(url)}` };
-    const length = Number(res.headers.get("content-length") ?? 0);
-    if (length > FULLTEXT_LIMITS.maxBytes) return { problem: "file too large" };
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length > FULLTEXT_LIMITS.maxBytes) return { problem: "file too large" };
-    if (!isPdf(bytes)) return { problem: `${safeWhere(url)} returned a web page, not a PDF` };
-    return { bytes };
-  } catch (e) {
-    return { problem: e instanceof Error && e.name === "TimeoutError" ? "download timed out" : "download failed" };
+  if (u.protocol !== "https:" && u.protocol !== "http:") return "not a web link";
+  if (blockedHosts.some((h) => h && (u.hostname === h || u.hostname.endsWith(`.${h}`)))) return "library proxy links are never fetched automatically";
+  return null;
+}
+
+/** The response body, or null as soon as it exceeds `max` bytes (checked while streaming). */
+async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
+  if (Number(res.headers.get("content-length") ?? 0) > max) return null;
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
   }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }
 
 /**
