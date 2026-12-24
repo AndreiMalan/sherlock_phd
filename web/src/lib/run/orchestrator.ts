@@ -8,6 +8,7 @@ import type { Db } from "@/lib/db/client";
 import { papers, runPapers, runQueries, runs } from "@/lib/db/schema";
 import { feedbackExamples, paperKey } from "@/lib/feedback/store";
 import type { JournalQuality } from "@/lib/jcr/lookup";
+import { savedPaperRefs } from "@/lib/library/store";
 import { getProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { estimateScreenUsd, screenPapers, type ScreenExamples } from "@/lib/screener/screener";
@@ -269,9 +270,9 @@ async function mergeStats(db: Db, runId: string, patch: RunStats): Promise<void>
   await db.update(runs).set({ stats: { ...(row.stats as RunStats), ...patch } }).where(eq(runs.id, runId));
 }
 
-/** Papers the user already has: the profiles' seed papers (later: the Library, too). */
-function knownPapers(profiles: ThemeProfile[]): { doi: string | null; title: string | null }[] {
-  return profiles.flatMap((p) => p.seedPapers.map((s) => ({ doi: s.doi, title: s.title })));
+/** Papers the user already has: the profiles' seed papers and the papers saved in the Library. */
+async function knownPapers(db: Db, profiles: ThemeProfile[]): Promise<{ doi: string | null; title: string | null }[]> {
+  return [...profiles.flatMap((p) => p.seedPapers.map((s) => ({ doi: s.doi, title: s.title }))), ...(await savedPaperRefs(db))];
 }
 
 /** The stored part of a found paper (run-specific fields are kept on run_papers). */
@@ -293,7 +294,7 @@ async function stepSelect(db: Db, run: RunRow): Promise<void> {
   const rows = await db.select().from(runQueries).where(and(eq(runQueries.runId, run.id), eq(runQueries.status, "done")));
   const hits: Hit[] = rows.flatMap((r) => ((r.hits ?? []) as Candidate[]).map((candidate) => ({ candidate, theme: r.theme as ThemeId, query: r.query })));
   const found = dedupe(hits);
-  const { toScreen, setAside, overLimit } = prefilter(found, profiles, knownPapers(profiles), RUN_LIMITS.maxCandidates);
+  const { toScreen, setAside, overLimit } = prefilter(found, profiles, await knownPapers(db, profiles), RUN_LIMITS.maxCandidates);
   const enriched = await enrichWithJournals(db, toScreen);
 
   const entries = [

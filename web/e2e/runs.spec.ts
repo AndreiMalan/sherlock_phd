@@ -41,3 +41,28 @@ test("run a search in sample mode, see the ranked papers, give feedback and filt
   await expect(page.getByRole("heading", { name: /retracted \(1\)/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /not a journal article \(1\)/i })).toBeVisible();
 });
+
+test("save a paper to the Library, add a note, and remove it", async ({ page }) => {
+  await page.goto("/papers");
+  const first = page.getByRole("region", { name: "Top papers" }).getByRole("article").first();
+  const title = (await first.getByRole("heading").textContent())!.trim();
+  await first.getByRole("button", { name: "☆ Save" }).click();
+  await expect(first.getByRole("button", { name: "★ Saved" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Library" }).click();
+  const saved = page.getByRole("region", { name: "Saved papers" }).getByRole("article");
+  await expect(saved).toHaveCount(1);
+  await expect(saved.getByRole("heading", { name: title })).toBeVisible();
+  await expect(saved.getByText("SAMPLE (fixture).")).toBeVisible(); // the Screener's reason travels with it
+  await expect(page.getByRole("region", { name: "Saved ideas" })).toContainText("phase 5");
+
+  await saved.getByLabel("Note").fill("Cite in the literature review");
+  await saved.getByRole("button", { name: "Save note" }).click();
+  await expect(saved.getByText("Note saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Note")).toHaveValue("Cite in the literature review");
+
+  await page.getByRole("button", { name: "★ Saved" }).click();
+  await page.reload();
+  await expect(page.getByText("Nothing saved yet.")).toBeVisible();
+});

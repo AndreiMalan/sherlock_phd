@@ -8,6 +8,8 @@ import { paperKey, votesFor, type Vote } from "@/lib/feedback/store";
 import { getRun, recentRuns, runPaperList, type RankedPaper, type RunView } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 import { PaperCard } from "@/components/paper-card";
+import { SaveButton } from "@/components/save-button";
+import { savedPaperIds } from "@/lib/library/store";
 
 const CARD = "rounded-[22px] border border-line bg-card p-6";
 const PILL = "rounded-full px-3 py-1 text-sm";
@@ -109,7 +111,10 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
       </section>
     );
   }
-  const [ranked, setAside, votes] = await Promise.all([runPaperList(db, run.id), runPaperList(db, run.id, { setAside: true }), loadVotes(run.themes)]);
+  const [ranked, setAside, votes, saved] = await Promise.all([
+    runPaperList(db, run.id), runPaperList(db, run.id, { setAside: true }), loadVotes(run.themes), savedPaperIds(db),
+  ]);
+  const save = (p: RankedPaper) => <SaveButton paperId={p.paperId} runId={run.id} saved={saved.has(p.paperId)} />;
   const shown = ranked.filter((p) => passes(p, f));
   const top = shown.filter((p) => p.rank !== null && p.rank <= run.topN);
   const more = shown.filter((p) => p.rank === null || p.rank > run.topN).slice(0, UI_DEFAULTS.moreCandidates);
@@ -138,7 +143,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
 
       <section aria-label="Top papers" className="space-y-3">
         {top.map((p) => (
-          <PaperCard key={p.paperId} p={p} vote={voteOf(p)} />
+          <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} />
         ))}
         {top.length === 0 && <p className="text-sm text-mute">No top paper matches these filters.</p>}
       </section>
@@ -148,7 +153,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
           <summary className="cursor-pointer font-semibold">More candidates ({more.length})</summary>
           <div className="mt-4 space-y-3">
             {more.map((p) => (
-              <PaperCard key={p.paperId} p={p} vote={voteOf(p)} />
+              <PaperCard key={p.paperId} p={p} vote={voteOf(p)} actions={save(p)} />
             ))}
           </div>
         </details>

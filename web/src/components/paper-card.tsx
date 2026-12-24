@@ -72,8 +72,13 @@ function Breakdown({ score }: { score: NonNullable<RankedPaper["score"]> }) {
   );
 }
 
-/** One ranked paper: score, metadata, journal quality, the Screener's reason, breakdown, feedback and save. */
-export function PaperCard({ p, vote, actions }: { p: RankedPaper; vote: Vote; actions?: React.ReactNode }) {
+/**
+ * One ranked paper: score, metadata, journal quality, the Screener's reason, breakdown, feedback
+ * and extra `actions` (e.g. ☆ Save). `meta` replaces the rank line's prefix; `footer` goes below.
+ */
+export function PaperCard({
+  p, vote, actions, showVotes = true, meta, footer,
+}: { p: RankedPaper; vote: Vote; actions?: React.ReactNode; showVotes?: boolean; meta?: string; footer?: React.ReactNode }) {
   const d = p.paper;
   const link = d.doi ? `https://doi.org/${d.doi}` : d.oaUrl;
   return (
@@ -82,7 +87,8 @@ export function PaperCard({ p, vote, actions }: { p: RankedPaper; vote: Vote; ac
         {p.total !== null && <ScoreRing total={p.total} />}
         <div className="min-w-0 flex-1">
           <p className="text-xs text-mute">
-            {p.rank !== null ? `#${p.rank}` : ""} {d.year ?? ""} {d.venue ? `· ${d.venue}` : ""} · {d.citedBy} citations
+            {meta ? `${meta} · ` : p.rank !== null ? `#${p.rank} · ` : ""}
+            {d.year ?? ""} {d.venue ? `· ${d.venue}` : ""} · {d.citedBy} citations
           </p>
           <h3 className="mt-0.5 text-base leading-snug font-semibold">
             {link ? (
@@ -112,7 +118,7 @@ export function PaperCard({ p, vote, actions }: { p: RankedPaper; vote: Vote; ac
             </details>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <VoteButtons theme={p.theme} paperId={p.paperId} vote={vote} />
+            {showVotes && <VoteButtons theme={p.theme} paperId={p.paperId} vote={vote} />}
             {actions}
             {d.oaUrl && (
               <a href={d.oaUrl} target="_blank" rel="noreferrer" className="text-sm text-accent">
@@ -120,6 +126,7 @@ export function PaperCard({ p, vote, actions }: { p: RankedPaper; vote: Vote; ac
               </a>
             )}
           </div>
+          {footer}
         </div>
       </div>
     </article>

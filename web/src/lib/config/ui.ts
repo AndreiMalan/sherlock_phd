@@ -8,4 +8,6 @@ export const UI_DEFAULTS = {
   selectableYears: 15,
   /** Runs listed in the Papers tab's run picker. */
   recentRuns: 8,
+  /** Longest note a user can keep on a saved Library item. */
+  maxNoteChars: 2_000,
 } as const;

@@ -169,6 +169,27 @@ export const runPapers = pgTable(
   (t) => [primaryKey({ columns: [t.runId, t.paperId] }), index("run_papers_rank_idx").on(t.runId, t.rank)],
 );
 
+/**
+ * The user's Library (spec: "one Library with two sections"): saved papers now, saved ideas
+ * from Phase 5. `refId` is papers.id for a paper. `snapshot` keeps what the user saw when saving
+ * (score, journal quality, the Screener's reason), so it survives later runs.
+ */
+export const libraryItems = pgTable(
+  "library_items",
+  {
+    id: serial("id").primaryKey(),
+    /** paper | idea */
+    kind: text("kind").notNull(),
+    refId: integer("ref_id").notNull(),
+    /** The run it was saved from (null if that run was deleted). */
+    runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    snapshot: jsonb("snapshot").notNull().default({}),
+    note: text("note"),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("library_kind_ref_idx").on(t.kind, t.refId)],
+);
+
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
 /** Select type for journals. */
