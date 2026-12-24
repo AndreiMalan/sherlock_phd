@@ -4,7 +4,7 @@ import Link from "next/link";
 import { io } from "next/cache";
 import { getTheme } from "@/lib/config/themes";
 import { getDb, type Db } from "@/lib/db/client";
-import { loadEnv } from "@/lib/config/env";
+import { isHosted, loadEnv } from "@/lib/config/env";
 import { UI_DEFAULTS } from "@/lib/config/ui";
 import { fulltextSources, listUnmatched } from "@/lib/fulltext/store";
 import { savedIdeas } from "@/lib/ideas/store";
@@ -15,6 +15,7 @@ import { recentRuns, runPaperList } from "@/lib/run/store";
 import { plural } from "@/lib/text";
 import { BasisLine, SummaryParagraphs } from "@/components/analysis-view";
 import { ScanButton, UnmatchedTray } from "@/components/fulltext-tray";
+import { UploadPdfs } from "@/components/upload-pdfs";
 import { IdeaSummaryCard } from "@/components/idea-card";
 import { NoteForm } from "@/components/note-form";
 import { PaperCard } from "@/components/paper-card";
@@ -99,18 +100,30 @@ async function matchChoices(db: Db): Promise<{ paperId: number; label: string }[
 async function YourPdfs() {
   await io();
   const db = await getDb();
-  const [tray, choices] = await Promise.all([listUnmatched(db), matchChoices(db)]);
+  const env = loadEnv();
+  const hosted = isHosted(env);
+  const [tray, choices] = await Promise.all([hosted ? Promise.resolve([]) : listUnmatched(db), matchChoices(db)]);
   return (
     <div className={`${CARD} space-y-4`}>
       <div>
         <p className="text-sm">
-          Copy PDFs you downloaded (for example through the library) into <span className="font-semibold">{loadEnv().FULLTEXT_DIR}</span>, then scan.
-          Each PDF is matched to its paper by DOI or title, and the paper is read from its full text.
+          Add PDFs you downloaded (for example through the library). Only their text is sent to Sherlock; the files stay on your
+          computer. Each PDF is matched to its paper by DOI or title, and the paper is read from its full text.
         </p>
         <div className="mt-3">
-          <ScanButton />
+          <UploadPdfs choices={choices} />
         </div>
       </div>
+      {!hosted && (
+        <div>
+          <p className="text-sm text-mute">
+            Or copy them into <span className="font-semibold">{env.FULLTEXT_DIR}</span> and scan the folder.
+          </p>
+          <div className="mt-2">
+            <ScanButton />
+          </div>
+        </div>
+      )}
       <UnmatchedTray
         items={tray.map((u) => ({ sha: u.sha256, name: path.basename(u.path), preview: u.firstText.slice(0, UI_DEFAULTS.trayPreviewChars), problem: u.problem }))}
         choices={choices}

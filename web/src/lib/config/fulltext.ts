@@ -15,3 +15,20 @@ export const FULLTEXT_LIMITS = {
   /** Where downloaded open-access PDFs are kept (gitignored, inside the web app). */
   storeDir: ".data/fulltext",
 } as const;
+
+/**
+ * "Add PDFs" (upload): the browser extracts the text and sends only that. The server action body
+ * limit in next.config.ts (experimental.serverActions.bodySizeLimit) must stay above maxChars × 4 bytes.
+ */
+export const UPLOAD = {
+  /** Most characters of text kept from one PDF (the Reader reads far fewer; see READER.maxChars). */
+  maxChars: 600_000,
+  /** Most pages kept from one PDF. */
+  maxPages: 400,
+  /** Files picked at once. */
+  maxFiles: 20,
+  /** Prefix stored as the "path" of an uploaded PDF (there is no file on the server). */
+  pathPrefix: "upload:",
+  /** Longest file name kept. */
+  maxNameChars: 200,
+} as const;

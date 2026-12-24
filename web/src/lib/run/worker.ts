@@ -1,7 +1,8 @@
 import { getRunner } from "@/lib/agents/runner";
-import { resolveDataPath, type Env } from "@/lib/config/env";
+import { isHosted, resolveDataPath, type Env } from "@/lib/config/env";
 import type { Db } from "@/lib/db/client";
 import { feedLoaderFor } from "@/lib/radar/refresh";
+import { fulltextStoreDir } from "@/lib/fulltext/serve";
 import { activeSources, type InactiveSource } from "@/lib/sources/registry";
 import { advanceRun, type RunDeps, type RunStatus } from "./orchestrator";
 import { readArrivedPdfs, type FulltextDeps } from "./reading-steps";
@@ -16,14 +17,16 @@ export function proxyHost(prefix: string | undefined): string | null {
   }
 }
 
-/** How full text is obtained in this environment: the folder scan always; downloads only in live mode. */
+/** How full text is obtained in this environment: the folder scan (on the computer only); downloads only in live mode. */
 export function fulltextDepsFromEnv(env: Env): FulltextDeps {
   const blocked = proxyHost(env.LIBRARY_PROXY_PREFIX);
   return {
-    folder: resolveDataPath(env, env.FULLTEXT_DIR),
+    // Online there is no local folder: PDFs arrive through "Add PDFs".
+    folder: isHosted(env) ? null : resolveDataPath(env, env.FULLTEXT_DIR),
     download: env.SHERLOCK_AGENT_MODE === "live",
     unpaywallEmail: env.UNPAYWALL_EMAIL,
     blockedHosts: blocked ? [blocked] : [],
+    storeDir: fulltextStoreDir(env),
   };
 }
 

@@ -65,3 +65,7 @@ export function isHosted(env: Env): boolean {
   if (env.SHERLOCK_HOSTED) return env.SHERLOCK_HOSTED === "1";
   return Boolean(env.VERCEL);
 }
+
+/** Why a local-files feature is off online (shown instead of running it). */
+export const HOSTED_ONLY_LOCAL =
+  "This needs the files on your computer. Do it in Sherlock on your computer, then copy the database online (README → Deploy).";

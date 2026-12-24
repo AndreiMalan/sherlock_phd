@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { makePdf } from "../src/lib/seeds/test-pdf";
 
 test("run a search in sample mode, see the ranked papers, give feedback and filter", async ({ page }) => {
   // The run needs profiles; build the sample ones if the profile test has not.
@@ -167,4 +168,27 @@ test("Home offers the weekly digest with its estimate and runs it on request", a
   await page.reload();
   await expect(page.getByRole("region", { name: "What's new" })).toContainText("Since your last digest");
   await expect(page.getByRole("button", { name: "Check what's new" })).toHaveCount(0); // not due again for a week
+});
+
+test("add PDFs from the computer: matched by DOI, picked by hand, and recognised again", async ({ page }) => {
+  const body = Array.from({ length: 40 }, (_, i) => `Line ${i} of an uploaded paper about street view imagery.`).join("\n");
+  const matched = Buffer.from(makePdf([`Journal of Tests https://doi.org/10.5555/sample.0\n${body}`, body]));
+  const unknown = Buffer.from(makePdf([`An untitled preface\n${body}`, body]));
+
+  await page.goto("/library");
+  const pdfs = page.getByRole("region", { name: "Your PDFs" });
+  await pdfs.locator('input[type="file"]').setInputFiles([
+    { name: "matched.pdf", mimeType: "application/pdf", buffer: matched },
+    { name: "unknown.pdf", mimeType: "application/pdf", buffer: unknown },
+  ]);
+  const added = pdfs.getByRole("list", { name: "Added PDFs" });
+  await expect(added.getByRole("listitem").filter({ hasText: "matched.pdf" }).getByText("Matched. The paper will be read from its full text.")).toBeVisible({ timeout: 20_000 });
+  const row = added.getByRole("listitem").filter({ hasText: "unknown.pdf" });
+  await expect(row.getByText("No paper matched. Pick it below.")).toBeVisible();
+  await row.getByLabel("Paper for this PDF").selectOption({ index: 1 });
+  await row.getByRole("button", { name: "Match" }).click();
+  await expect(row.getByText("Matched. The paper will be read from its full text.")).toBeVisible();
+
+  await pdfs.locator('input[type="file"]').setInputFiles([{ name: "matched.pdf", mimeType: "application/pdf", buffer: matched }]);
+  await expect(added.getByText("Already in Sherlock.")).toBeVisible({ timeout: 20_000 });
 });

@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getRunner } from "@/lib/agents/runner";
-import { loadEnv } from "@/lib/config/env";
+import { HOSTED_ONLY_LOCAL, isHosted, loadEnv } from "@/lib/config/env";
 import { THEME_IDS } from "@/lib/config/themes";
 import { getDb } from "@/lib/db/client";
 import { buildProfiles, estimateProfileBuildUsd } from "@/lib/profile/builder";
@@ -66,6 +66,7 @@ export type RebuildPreview = ActionResult & {
 export async function previewRebuildAction(): Promise<RebuildPreview> {
   try {
     const env = loadEnv();
+    if (isHosted(env)) return { ok: false, message: HOSTED_ONLY_LOCAL };
     const runner = getRunner(await getDb(), env); // throws a clear message when the key is missing
     const { seeds } = await collectSeeds(env);
     if (seeds.length === 0) return { ok: false, message: NO_SEEDS_MESSAGE };
@@ -86,6 +87,7 @@ export async function previewRebuildAction(): Promise<RebuildPreview> {
 export async function rebuildProfilesAction(): Promise<ActionResult> {
   try {
     const env = loadEnv();
+    if (isHosted(env)) return { ok: false, message: HOSTED_ONLY_LOCAL };
     const db = await getDb();
     const { seeds } = await collectSeeds(env);
     if (seeds.length === 0) return { ok: false, message: NO_SEEDS_MESSAGE };
