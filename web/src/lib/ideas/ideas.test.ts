@@ -147,11 +147,13 @@ describe("synthesize and ideate steps", () => {
     const id = await createRun(db, input, { sources: [source], inactive: [] });
     const r = runner();
     expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
-    // 1 synthesis, 1 generation, 3 reviews, 2 revisions (I3 is "revise" every round)
+    // 1 synthesis, 1 generation (2 ideas per level), 3 reviews, 2 revisions (I3 is "revise" every round),
+    // then one top-up for the easy and hard levels left with 1 survivor each, and its review.
     expect(r.calls.filter((a) => !["screener", "reader"].includes(a))).toEqual([
       "gap-synthesizer", "idea-generator", "contrarian", "idea-reviser", "contrarian", "idea-reviser", "contrarian",
+      "idea-generator", "contrarian",
     ]);
-    expect((await getRun(db, id))!.stats).toMatchObject({ gapClusters: 2, ideasSurvived: 1, ideasRejected: 2 });
+    expect((await getRun(db, id))!.stats).toMatchObject({ gapClusters: 2, ideasSurvived: 6, ideasRejected: 2 });
 
     const gaps = await gapsFor(db, id, "urbanism");
     expect(gaps.map((g) => [g.position, g.cluster.title, g.cluster.ownGap])).toEqual([
@@ -162,7 +164,13 @@ describe("synthesize and ideate steps", () => {
     expect(gaps[0].cluster.evidence.map((e) => [e.paperLabel, e.quote])).toEqual([["Author5 (2025)", null], ["Author3 (2025)", null]]); // P1, P2 = papers 5 and 3 (Q1 journal)
     expect(gaps[0].cluster.droppedQuotes).toBe(2);
 
-    const [i1, i2, i3] = await ideasFor(db, id, "urbanism");
+    const all = await ideasFor(db, id, "urbanism");
+    const [i1, i2, i3] = all;
+    // 2 survivors per level (S easy, M medium, L hard); I7 and I8 are the top-up (batch 1) for the hard and easy levels.
+    const survivors = all.filter((i) => i.status === "survived");
+    expect(survivors.map((i) => i.data.draft.effort).sort()).toEqual(["L", "L", "M", "M", "S", "S"]);
+    expect(all.map((i) => [i.position, i.data.batch])).toEqual([[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 1], [8, 1]]);
+    expect(all.slice(6).map((i) => i.data.draft.effort)).toEqual(["L", "S"]); // in the model's order
     expect([i1.status, i1.round, i1.score, i1.pending]).toEqual(["survived", 1, 85, null]);
     expect(i1.data.card.venues.map((v) => v.name)).toEqual(["CITIES"]);
     expect(i1.data.card.gaps[0]).toMatchObject({ gapId: gaps[0].id, status: "open" });
@@ -172,7 +180,9 @@ describe("synthesize and ideate steps", () => {
     expect(i3.data.card.title).toBe("Season tokens for robust street-view embeddings (sample)"); // the revision
     expect(i3.data.card.review.map((x) => x.attacks[0].rebuttal !== null)).toEqual([true, true, false]);
 
-    expect((await listIdeas(db, "survived", 10)).map((i) => i.id)).toEqual([i1.id]);
+    expect((await listIdeas(db, "survived", 10)).map((i) => i.id)).toEqual(survivors.map((i) => i.id));
+    expect((await listIdeas(db, "survived", 10, "S")).map((i) => i.position)).toEqual([4, 8]);
+    expect((await listIdeas(db, "rejected", 10, "L")).map((i) => i.id)).toEqual([i2.id]);
     expect((await listIdeas(db, "rejected", 10)).map((i) => i.id)).toEqual([i3.id, i2.id]); // by score: 70 > 49
   });
 
@@ -183,8 +193,8 @@ describe("synthesize and ideate steps", () => {
     expect((await getRun(db, id))!.step).toBe("ideate");
     const second = runner();
     expect(await advanceRun(db, id, { runner: second, sources: [source] })).toBe("done");
-    expect(second.calls).toEqual(["contrarian", "idea-reviser", "contrarian"]); // round 2 review onwards
-    expect((await ideasFor(db, id, "urbanism")).map((i) => i.status)).toEqual(["survived", "rejected", "rejected"]);
+    expect(second.calls).toEqual(["contrarian", "idea-reviser", "contrarian", "idea-generator", "contrarian"]); // round 2 review onwards, then the top-up
+    expect((await ideasFor(db, id, "urbanism")).map((i) => i.status)).toEqual(["survived", "rejected", "rejected", "survived", "survived", "survived", "survived", "survived"]);
   });
 
   it("flags a failed idea agent and finishes the run (spec §9)", async () => {
@@ -202,7 +212,7 @@ describe("synthesize and ideate steps", () => {
     };
     expect(await advanceRun(db, id, { runner: flaky, sources: [source] })).toBe("done");
     expect((await getRun(db, id))!.stats).toMatchObject({
-      ideasSurvived: 1, ideasRejected: 2, ideaProblems: ["urbanism: idea review stopped (The answer was cut off at 12000 tokens.)"],
+      ideasSurvived: 4, ideasRejected: 2, ideaProblems: ["urbanism: idea review stopped (The answer was cut off at 12000 tokens.)"],
     });
     const i3 = (await ideasFor(db, id, "urbanism"))[2];
     expect([i3.status, i3.pending, i3.data.card.rejectedReason]).toEqual(["rejected", null, "The review could not finish: The answer was cut off at 12000 tokens."]);

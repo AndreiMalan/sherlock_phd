@@ -198,6 +198,205 @@
           "reason": "Short version first (sample)"
         }
       ]
+    },
+    {
+      "title": "Weekday versus weekend street imagery for neighbourhood indicators (sample)",
+      "effort": "S",
+      "effortNote": "SAMPLE. Open data and an existing pipeline.",
+      "thesisFit": "SAMPLE. Fits the street-level imagery part of the thesis.",
+      "pitch": [
+        "SAMPLE IDEA (fixture data, not written by Claude). Weekday versus weekend street imagery for neighbourhood indicators (sample)",
+        "It would answer a gap the analysed papers leave open, using open data. Run in live mode for real ideas."
+      ],
+      "gapRefs": [
+        "C1"
+      ],
+      "ownGapRefs": [
+        "G1"
+      ],
+      "researchQuestions": [
+        {
+          "question": "How much does the gap change the results? (sample)",
+          "hypothesis": "It changes them noticeably. (sample)"
+        }
+      ],
+      "method": {
+        "data": "Mapillary images and public statistics (sample)",
+        "targets": "Tract-level income (sample)",
+        "features": "Image embeddings (sample)",
+        "models": "Gradient boosting with spatial CV (sample)",
+        "analysis": "Accuracy deltas and SHAP (sample)"
+      },
+      "contribution": {
+        "scientific": "First benchmark of this kind (sample)",
+        "methodological": "An open pipeline (sample)",
+        "practical": "Guidance for city dashboards (sample)"
+      },
+      "closestWork": [
+        {
+          "paper": "P1",
+          "whatItDoes": "Uses street view for socio-economic prediction (sample)",
+          "whatItLeavesOut": "Single season only (sample)"
+        },
+        {
+          "paper": "P99",
+          "whatItDoes": "x",
+          "whatItLeavesOut": "y"
+        }
+      ],
+      "outline": [
+        "Introduction",
+        "Related work",
+        "Data and study areas",
+        "Methods",
+        "Results",
+        "Discussion",
+        "Conclusion"
+      ],
+      "venues": [
+        {
+          "journal": "J1",
+          "reason": "Core venue for this work (sample)"
+        }
+      ],
+      "conferences": [
+        {
+          "name": "GIScience (sample)",
+          "reason": "Short version first (sample)"
+        }
+      ]
+    },
+    {
+      "title": "Seasonal drift in vision-language urban features across two cities (sample)",
+      "effort": "M",
+      "effortNote": "SAMPLE. Open data and an existing pipeline.",
+      "thesisFit": "SAMPLE. Fits the street-level imagery part of the thesis.",
+      "pitch": [
+        "SAMPLE IDEA (fixture data, not written by Claude). Seasonal drift in vision-language urban features across two cities (sample)",
+        "It would answer a gap the analysed papers leave open, using open data. Run in live mode for real ideas."
+      ],
+      "gapRefs": [
+        "C1"
+      ],
+      "ownGapRefs": [
+        "G1"
+      ],
+      "researchQuestions": [
+        {
+          "question": "How much does the gap change the results? (sample)",
+          "hypothesis": "It changes them noticeably. (sample)"
+        }
+      ],
+      "method": {
+        "data": "Mapillary images and public statistics (sample)",
+        "targets": "Tract-level income (sample)",
+        "features": "Image embeddings (sample)",
+        "models": "Gradient boosting with spatial CV (sample)",
+        "analysis": "Accuracy deltas and SHAP (sample)"
+      },
+      "contribution": {
+        "scientific": "First benchmark of this kind (sample)",
+        "methodological": "An open pipeline (sample)",
+        "practical": "Guidance for city dashboards (sample)"
+      },
+      "closestWork": [
+        {
+          "paper": "P1",
+          "whatItDoes": "Uses street view for socio-economic prediction (sample)",
+          "whatItLeavesOut": "Single season only (sample)"
+        },
+        {
+          "paper": "P99",
+          "whatItDoes": "x",
+          "whatItLeavesOut": "y"
+        }
+      ],
+      "outline": [
+        "Introduction",
+        "Related work",
+        "Data and study areas",
+        "Methods",
+        "Results",
+        "Discussion",
+        "Conclusion"
+      ],
+      "venues": [
+        {
+          "journal": "J1",
+          "reason": "Core venue for this work (sample)"
+        }
+      ],
+      "conferences": [
+        {
+          "name": "GIScience (sample)",
+          "reason": "Short version first (sample)"
+        }
+      ]
+    },
+    {
+      "title": "A multi-city, multi-season benchmark with harmonised targets (sample)",
+      "effort": "L",
+      "effortNote": "SAMPLE. Open data and an existing pipeline.",
+      "thesisFit": "SAMPLE. Fits the street-level imagery part of the thesis.",
+      "pitch": [
+        "SAMPLE IDEA (fixture data, not written by Claude). A multi-city, multi-season benchmark with harmonised targets (sample)",
+        "It would answer a gap the analysed papers leave open, using open data. Run in live mode for real ideas."
+      ],
+      "gapRefs": [
+        "C2"
+      ],
+      "ownGapRefs": [],
+      "researchQuestions": [
+        {
+          "question": "How much does the gap change the results? (sample)",
+          "hypothesis": "It changes them noticeably. (sample)"
+        }
+      ],
+      "method": {
+        "data": "Mapillary images and public statistics (sample)",
+        "targets": "Tract-level income (sample)",
+        "features": "Image embeddings (sample)",
+        "models": "Gradient boosting with spatial CV (sample)",
+        "analysis": "Accuracy deltas and SHAP (sample)"
+      },
+      "contribution": {
+        "scientific": "First benchmark of this kind (sample)",
+        "methodological": "An open pipeline (sample)",
+        "practical": "Guidance for city dashboards (sample)"
+      },
+      "closestWork": [
+        {
+          "paper": "P1",
+          "whatItDoes": "Uses street view for socio-economic prediction (sample)",
+          "whatItLeavesOut": "Single season only (sample)"
+        },
+        {
+          "paper": "P99",
+          "whatItDoes": "x",
+          "whatItLeavesOut": "y"
+        }
+      ],
+      "outline": [
+        "Introduction",
+        "Related work",
+        "Data and study areas",
+        "Methods",
+        "Results",
+        "Discussion",
+        "Conclusion"
+      ],
+      "venues": [
+        {
+          "journal": "J1",
+          "reason": "Core venue for this work (sample)"
+        }
+      ],
+      "conferences": [
+        {
+          "name": "GIScience (sample)",
+          "reason": "Short version first (sample)"
+        }
+      ]
     }
   ]
 }

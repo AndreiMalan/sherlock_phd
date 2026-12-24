@@ -1,3 +1,4 @@
+import { levelLabel } from "@/lib/config/run";
 import Link from "next/link";
 import { getTheme } from "@/lib/config/themes";
 import type { GapStatus } from "@/lib/ideas/gap-schema";
@@ -67,7 +68,7 @@ export function IdeaSummaryCard({ idea, meta }: { idea: StoredIdea; meta?: strin
         <div className="min-w-0 flex-1">
           <p className="text-xs text-mute">
             {meta ? `${meta} · ` : ""}
-            {getTheme(idea.theme).label} · Effort {c.effort}
+            {getTheme(idea.theme).label} · {levelLabel(c.effort)}
           </p>
           <h3 className="mt-0.5 text-base leading-snug font-semibold">
             <Link href={`/ideas/${idea.id}`} className="hover:text-accent">

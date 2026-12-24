@@ -130,8 +130,8 @@ describe("a full run", () => {
     expect(est.screenUsd).toBeLessThan(0.5);
     expect(est.readUsd).toBeGreaterThan(est.screenUsd); // Opus reading the top 10 dominates
     expect(est.readUsd).toBeLessThan(4);
-    expect(est.ideasUsd).toBeGreaterThan(0); // synthesis + ideas + up to 3 contrarian rounds
-    expect(est.ideasUsd).toBeLessThan(4);
+    expect(est.ideasUsd).toBeGreaterThan(0); // synthesis + (1 + maxTopUps) generations, each with up to 3 contrarian rounds
+    expect(est.ideasUsd).toBeLessThan(10);
     expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd + est.ideasUsd + est.radarUsd, 10);
 
     const oa = source("openalex", corpus);

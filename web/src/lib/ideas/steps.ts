@@ -1,6 +1,6 @@
 import { AgentError } from "@/lib/agents/errors";
 import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
-import { CONTRARIAN, IDEATOR, SYNTHESIZER } from "@/lib/config/run";
+import { CONTRARIAN, IDEA_LEVELS, IDEATOR, SYNTHESIZER } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
 import { getFulltext } from "@/lib/fulltext/store";
@@ -9,7 +9,7 @@ import { ideationPapers, synthesisPapers, venueJournals } from "./context";
 import type { ReviewRound } from "./idea-schema";
 import { generateIdeas, ideaRef, reviewIdeas, reviseIdeas, toCard, type IdeationContext } from "./ideator";
 import { ideaScore } from "./score";
-import { gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, updateIdea } from "./store";
+import { gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, updateIdea, type StoredIdea } from "./store";
 import { synthesizeGaps, type PaperText } from "./synthesizer";
 
 /** Records progress and honours Stop (provided by the orchestrator). */
@@ -30,16 +30,18 @@ const ESTIMATE_CHARS = { system: 6_000, perPaper: 3_000, perIdea: 6_000 } as con
 
 /**
  * Upper-bound Claude cost of synthesis and ideation for `themes` themes and `topN` papers:
- * one synthesis, one generation, `maxRounds` reviews and `maxRounds − 1` revisions per theme.
+ * one synthesis per theme, plus (1 + maxTopUps) generations, each with `maxRounds` reviews and
+ * `maxRounds − 1` revisions.
  */
 export function estimateIdeasUsd(themes: number, topN: number): number {
   const context = ESTIMATE_CHARS.system + topN * ESTIMATE_CHARS.perPaper;
   const ideasChars = IDEATOR.ideasPerTheme * ESTIMATE_CHARS.perIdea;
-  const perTheme =
-    estimateCallUsd(SYNTHESIZER.model, context, SYNTHESIZER.maxTokens) +
+  /** One generation and its review rounds (also what one top-up can cost). */
+  const generation =
     estimateCallUsd(IDEATOR.model, context, IDEATOR.maxTokens) +
     CONTRARIAN.maxRounds * estimateCallUsd(CONTRARIAN.model, context + ideasChars, CONTRARIAN.maxTokens) +
     (CONTRARIAN.maxRounds - 1) * estimateCallUsd(IDEATOR.model, context + ideasChars, IDEATOR.maxTokens);
+  const perTheme = estimateCallUsd(SYNTHESIZER.model, context, SYNTHESIZER.maxTokens) + (1 + IDEATOR.maxTopUps) * generation;
   return themes * perTheme;
 }
 
@@ -137,8 +139,37 @@ async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint
   if (!list.length) {
     await checkpoint();
     const drafts = await generateIdeas(runner, ctx, opts);
-    list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []) })));
+    list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: 0 })));
   }
+  for (;;) {
+    await reviewUntilSettled(db, run, runner, checkpoint, ctx, profile.theme);
+    list = await ideasFor(db, run.id, profile.theme);
+    // Top-up: replace rejected ideas for levels left with fewer than ideasPerLevel survivors.
+    const batches = Math.max(0, ...list.map((i) => i.data.batch ?? 0));
+    const want = missingPerLevel(list);
+    if (!Object.keys(want).length || batches >= IDEATOR.maxTopUps) return;
+    await checkpoint();
+    const drafts = await generateIdeas(runner, ctx, { ...opts, want, avoidTitles: list.map((i) => i.data.draft.title) });
+    if (!drafts.length) return;
+    const first = Math.max(0, ...list.map((i) => i.position)) + 1;
+    await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: batches + 1 })), first);
+  }
+}
+
+/** Levels (effort codes) with fewer than `IDEATOR.ideasPerLevel` survivors, and how many are missing. */
+export function missingPerLevel(list: StoredIdea[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of IDEA_LEVELS) {
+    const survived = list.filter((i) => i.status === "survived" && i.data.draft.effort === l.code).length;
+    if (survived < IDEATOR.ideasPerLevel) out[l.code] = IDEATOR.ideasPerLevel - survived;
+  }
+  return out;
+}
+
+/** Contrarian review and revision rounds until no idea of the theme is pending (resumes from stored state). */
+async function reviewUntilSettled(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint, ctx: IdeationContext, theme: ThemeId): Promise<void> {
+  const opts = { runId: run.id };
+  let list = await ideasFor(db, run.id, theme);
   for (;;) {
     const toReview = list.filter((i) => i.status === "draft" && i.pending === "review");
     if (toReview.length) {
@@ -162,7 +193,7 @@ async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint
           data: { ...idea.data, card: { ...idea.data.card, review, rejectedReason } },
         });
       }
-      list = await ideasFor(db, run.id, profile.theme);
+      list = await ideasFor(db, run.id, theme);
     }
     const toRevise = list.filter((i) => i.status === "draft" && i.pending === "revise");
     if (!toRevise.length) break;
@@ -177,8 +208,8 @@ async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint
       const review = idea.data.card.review.map((round, k, all) =>
         k === all.length - 1 ? { ...round, attacks: round.attacks.map((a, j) => ({ ...a, rebuttal: r.rebuttals[j] ?? null })) } : round,
       );
-      await updateIdea(db, idea.id, { pending: "review", data: { draft: r.revised, card: toCard(r.revised, ctx, review) } });
+      await updateIdea(db, idea.id, { pending: "review", data: { ...idea.data, draft: r.revised, card: toCard(r.revised, ctx, review) } });
     }
-    list = await ideasFor(db, run.id, profile.theme);
+    list = await ideasFor(db, run.id, theme);
   }
 }

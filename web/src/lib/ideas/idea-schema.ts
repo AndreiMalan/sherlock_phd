@@ -3,7 +3,7 @@ import { z } from "zod";
 /** One Idea Card as the Idea Generator writes it (spec §6.3), with refs to clusters, papers and journals. */
 export const IdeaDraftSchema = z.object({
   title: z.string().describe("The article's working title"),
-  effort: z.enum(["S", "M", "L"]).describe("S ≈ 1–3 months, M ≈ 4–6, L ≈ 7–12"),
+  effort: z.enum(["S", "M", "L"]).describe("Difficulty: S = easy (≈ 1–3 months; workshops, smaller conferences), M = medium (≈ 4–6; good conferences, Q2–Q3 journals), L = hard (≈ 7–12; Q1 journals)"),
   effortNote: z.string().describe("Why this effort, in one short sentence"),
   thesisFit: z.string().describe("Where it fits in the researcher's PhD (which part or theme of the thesis)"),
   pitch: z.array(z.string()).describe("Extended pitch: two paragraphs"),
@@ -20,8 +20,8 @@ export const IdeaDraftSchema = z.object({
   contribution: z.object({ scientific: z.string(), methodological: z.string(), practical: z.string() }),
   closestWork: z.array(z.object({ paper: z.string().describe('Paper ref, e.g. "P2"'), whatItDoes: z.string(), whatItLeavesOut: z.string() })),
   outline: z.array(z.string()).describe("Section headings of a possible article outline"),
-  venues: z.array(z.object({ journal: z.string().describe('Journal ref from the list, e.g. "J3"'), reason: z.string() })).describe("3–5 target journals, only from the given list"),
-  conferences: z.array(z.object({ name: z.string(), reason: z.string() })).describe("0–2 conferences, e.g. for a short version first"),
+  venues: z.array(z.object({ journal: z.string().describe('Journal ref from the list, e.g. "J3"'), reason: z.string() })).describe("Target journals, only from the given list: 3–5 for medium and hard ideas, 0–3 for easy ones"),
+  conferences: z.array(z.object({ name: z.string(), reason: z.string() })).describe("Conferences or workshops: 1–3 for easy ideas, 0–2 otherwise (e.g. a short version first)"),
 });
 
 /** A draft idea. */

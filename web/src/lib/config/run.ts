@@ -129,6 +129,28 @@ export const SYNTHESIZER = {
   itemsPerPaper: 8,
 } as const;
 
+/**
+ * Difficulty levels of article ideas (user request 2026-12-24): easy ones for workshops and smaller
+ * conferences, hard ones for Q1 journals. `code` is the Idea Card's `effort` field.
+ */
+export const IDEA_LEVELS = [
+  { code: "S", key: "easy", label: "Easy", months: "1–3", aim: "a workshop, a smaller or regional conference, or a modest journal paper (Q3–Q4)" },
+  { code: "M", key: "medium", label: "Medium", months: "4–6", aim: "a good international conference or a Q2–Q3 journal" },
+  { code: "L", key: "hard", label: "Hard", months: "7–12", aim: "a Q1 journal" },
+] as const;
+
+/** One difficulty level. */
+export type IdeaLevel = (typeof IDEA_LEVELS)[number];
+
+/** "Easy · ≈ 1–3 months" for an Idea Card's effort code (the code itself if unknown). */
+export function levelLabel(code: string): string {
+  const l = IDEA_LEVELS.find((x) => x.code === code);
+  return l ? `${l.label} · ≈ ${l.months} months` : code;
+}
+
+/** Ideas asked for per level and theme. */
+const IDEAS_PER_LEVEL = 2;
+
 /** Idea Generator settings (spec §5.2, §6.3). */
 export const IDEATOR = {
   agent: "idea-generator",
@@ -136,13 +158,20 @@ export const IDEATOR = {
   reviseAgent: "idea-reviser",
   model: MODEL_ROLES.ideaGenerator,
   effort: "high",
-  /** Ideas per theme per run. */
-  ideasPerTheme: 3,
+  /** Ideas per difficulty level and theme. */
+  ideasPerLevel: IDEAS_PER_LEVEL,
+  /** Ideas per theme per run (every level × ideasPerLevel; 3 before 2026-12-24). */
+  ideasPerTheme: IDEA_LEVELS.length * IDEAS_PER_LEVEL,
   /**
-   * Output ceiling for 3 full Idea Cards (≈ 7K tokens of JSON) plus high-effort thinking. Only
-   * tokens produced are billed; 14K was too low in the first live check (answer cut off).
+   * Output ceiling for 6 full Idea Cards (≈ 14K tokens of JSON) plus high-effort thinking. Only
+   * tokens produced are billed; 24K was right for 3 cards (14K was cut off in the first live check).
    */
-  maxTokens: 24_000,
+  maxTokens: 40_000,
+  /**
+   * Extra generation rounds that replace rejected ideas, for levels left with fewer than
+   * ideasPerLevel survivors. Each one is reviewed like the first ideas.
+   */
+  maxTopUps: 1,
   /** JCR journals offered as target venues (most frequent in the run, best quartile first). */
   maxJournals: 15,
   /** Recent liked / disliked ideas shown as examples. */
@@ -154,8 +183,8 @@ export const CONTRARIAN = {
   agent: "contrarian",
   model: MODEL_ROLES.contrarian,
   effort: "high",
-  /** Output ceiling: attacks, verdicts and scores for 3 ideas plus high-effort thinking. */
-  maxTokens: 12_000,
+  /** Output ceiling: attacks, verdicts and scores for 6 ideas plus high-effort thinking (12K was for 3). */
+  maxTokens: 20_000,
   /** Review rounds; an idea still marked "revise" after the last round is rejected. */
   maxRounds: 3,
 } as const;

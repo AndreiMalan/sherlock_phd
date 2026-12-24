@@ -1,3 +1,4 @@
+import { levelLabel } from "@/lib/config/run";
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,8 +15,8 @@ const SEC = "mt-7 mb-2 text-xs font-semibold tracking-wider text-mute uppercase"
 const BOX = "rounded-2xl bg-soft px-4 py-3 text-sm";
 const BTN = "block rounded-xl border border-line px-3 py-2 text-center text-sm font-medium hover:bg-soft";
 
-/** Display names of the effort sizes. */
-const EFFORT: Record<string, string> = { S: "S (≈ 1–3 months)", M: "M (≈ 4–6 months)", L: "L (≈ 7–12 months)" };
+// Effort codes are shown with levelLabel (config/run.ts): Easy / Medium / Hard and months.
+// const EFFORT: Record<string, string> = { S: "S (≈ 1–3 months)", M: "M (≈ 4–6 months)", L: "L (≈ 7–12 months)" };
 
 type Params = Promise<{ id: string }>;
 
@@ -36,7 +37,7 @@ async function Detail({ params }: { params: Params }) {
     <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
       <article className={CARD}>
         <p className="text-xs text-mute">
-          {getTheme(idea.theme).label} · Effort {EFFORT[c.effort] ?? c.effort} · {c.thesisFit}
+          {getTheme(idea.theme).label} · {levelLabel(c.effort)} · {c.thesisFit}
         </p>
         <h1 className="mt-1 text-[23px] leading-tight font-bold tracking-tight">{c.title}</h1>
         <p className={`mt-2 text-sm font-semibold ${idea.status === "survived" ? "text-ok" : "text-bad"}`}>{verdictLine(idea)}</p>

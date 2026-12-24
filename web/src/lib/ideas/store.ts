@@ -13,7 +13,8 @@ export type StoredGap = { id: number; runId: string; theme: ThemeId; position: n
 export type IdeaStatus = "draft" | "survived" | "rejected";
 
 /** What an idea row keeps: the draft with refs (for revisions) and the resolved card. */
-export type IdeaData = { draft: IdeaDraft; card: IdeaCard };
+/** An idea's draft and card; `batch` 0 = first generation, 1+ = top-ups replacing rejected ideas. */
+export type IdeaData = { draft: IdeaDraft; card: IdeaCard; batch?: number };
 
 /** A stored idea. */
 export type StoredIdea = {
@@ -48,11 +49,11 @@ export async function gapsFor(db: Db, runId: string, theme?: ThemeId): Promise<S
 }
 
 /** Insert a theme's new draft ideas (waiting for review), in order. */
-export async function insertDraftIdeas(db: Db, runId: string, theme: ThemeId, items: IdeaData[]): Promise<StoredIdea[]> {
+export async function insertDraftIdeas(db: Db, runId: string, theme: ThemeId, items: IdeaData[], firstPosition = 1): Promise<StoredIdea[]> {
   if (!items.length) return [];
   const rows = await db
     .insert(ideas)
-    .values(items.map((data, i) => ({ runId, theme, position: i + 1, status: "draft", round: 0, pending: "review", data })))
+    .values(items.map((data, i) => ({ runId, theme, position: firstPosition + i, status: "draft", round: 0, pending: "review", data })))
     .returning();
   return rows.map(toIdea);
 }
@@ -76,13 +77,13 @@ export async function getIdea(db: Db, id: number): Promise<StoredIdea | null> {
   return r ? toIdea(r) : null;
 }
 
-/** Finished ideas of every run (survived or rejected), best first, newest run first on ties. */
-export async function listIdeas(db: Db, status: "survived" | "rejected", limit: number): Promise<(StoredIdea & { runDate: Date })[]> {
+/** Finished ideas of every run (survived or rejected), optionally of one difficulty (effort code), best first, newest run first on ties. */
+export async function listIdeas(db: Db, status: "survived" | "rejected", limit: number, effort?: string): Promise<(StoredIdea & { runDate: Date })[]> {
   const rows = await db
     .select({ idea: ideas, runDate: runs.createdAt })
     .from(ideas)
     .innerJoin(runs, eq(runs.id, ideas.runId))
-    .where(eq(ideas.status, status))
+    .where(and(eq(ideas.status, status), effort ? sql`${ideas.data}->'draft'->>'effort' = ${effort}` : undefined))
     .orderBy(sql`${ideas.score} desc nulls last`, desc(runs.createdAt), asc(ideas.position)) // unscored ideas last
     .limit(limit);
   return rows.map((r) => ({ ...toIdea(r.idea), runDate: r.runDate }));

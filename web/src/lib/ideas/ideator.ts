@@ -1,5 +1,5 @@
 import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
-import { CONTRARIAN, IDEATOR } from "@/lib/config/run";
+import { CONTRARIAN, IDEA_LEVELS, IDEATOR } from "@/lib/config/run";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { xml, type JournalRef, type PaperRef } from "./context";
 import {
@@ -68,8 +68,13 @@ export function buildIdeatorSystem(ctx: IdeationContext): string {
   const liked = ctx.feedback.liked.map((t) => `- ${xml(t)}`).join("\n");
   const disliked = ctx.feedback.disliked.map((t) => `- ${xml(t)}`).join("\n");
   return `You propose article ideas to a PhD researcher in business informatics, who will write them as
-journal papers. Each idea must answer a real gap from the literature
+conference or journal papers. Each idea must answer a real gap from the literature
 below and be doable by one researcher with open data.
+
+Difficulty levels (the "effort" field): not every idea has to be a large journal article.
+${levelLines()}
+An easy idea is narrower, not weaker: a focused question, one dataset, an established method, an
+interesting angle on a gap. Its venues may be conferences first; journals are then optional.
 
 Idea Card rules:
 - Ground every idea in the gap clusters (gapRefs) and, where they match, the researcher's own gaps
@@ -78,8 +83,9 @@ Idea Card rules:
   leaves out that this idea covers.
 - method: concrete and step by step; prefer open data (Mapillary, Global Streetscapes, open satellite
   imagery, public statistics such as INS Romania); name models and validation (e.g. spatial CV).
-- venues: 3–5 target journals, only refs from the journal list (J1, …), best fit first, with the
-  reason; conferences (0–2) are free text.
+- venues: target journals, only refs from the journal list (J1, …), best fit first, with the
+  reason: 3–5 for medium and hard ideas, 0–3 for easy ones. conferences are free text: 1–3 for easy
+  ideas (workshops, smaller or regional conferences), 0–2 otherwise.
 - Use only the refs given; never invent papers, journals or results.
 ${liked ? `\nIdeas the researcher liked before (make more like these):\n${liked}` : ""}${disliked ? `\nIdeas the researcher disliked (avoid these directions):\n${disliked}` : ""}
 
@@ -101,16 +107,54 @@ function historyBlock(i: StoredIdea): string {
   return rounds ? `<history ref="${ideaRef(i)}">\n${rounds}\n</history>` : "";
 }
 
-/** Generate a theme's ideas. */
-export async function generateIdeas(runner: AgentRunner, ctx: IdeationContext, opts: { runId?: string } = {}): Promise<IdeaDraft[]> {
+/** "- Easy (effort "S", about 1–3 months): aimed at …", one line per level. */
+function levelLines(): string {
+  return IDEA_LEVELS.map((l) => `- ${l.label} (effort "${l.code}", about ${l.months} months): aimed at ${l.aim}.`).join("\n");
+}
+
+/**
+ * Keep at most `counts[level]` ideas per level, in the model's order. Extra ideas of a level fill
+ * levels the model under-delivered, so a slightly off answer still yields the asked total.
+ */
+export function takePerLevel(ideas: IdeaDraft[], counts: Record<string, number>): IdeaDraft[] {
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const left = { ...counts };
+  const kept: IdeaDraft[] = [];
+  const spare: IdeaDraft[] = [];
+  for (const i of ideas) {
+    if ((left[i.effort] ?? 0) > 0) {
+      left[i.effort]--;
+      kept.push(i);
+    } else spare.push(i);
+  }
+  return [...kept, ...spare].slice(0, total);
+}
+
+/** Ideas wanted per level code by default: `IDEATOR.ideasPerLevel` each. */
+export function defaultLevelCounts(): Record<string, number> {
+  return Object.fromEntries(IDEA_LEVELS.map((l) => [l.code, IDEATOR.ideasPerLevel]));
+}
+
+/**
+ * Generate a theme's ideas: by default `IDEATOR.ideasPerLevel` per difficulty level; `want` asks
+ * for specific counts per level (top-ups), `avoidTitles` lists ideas that exist already.
+ */
+export async function generateIdeas(
+  runner: AgentRunner,
+  ctx: IdeationContext,
+  opts: { runId?: string; want?: Record<string, number>; avoidTitles?: string[] } = {},
+): Promise<IdeaDraft[]> {
   const system = buildIdeatorSystem(ctx);
-  const user = `${contextBlock(ctx)}\n\nPropose ${IDEATOR.ideasPerTheme} distinct article ideas, strongest first.`;
+  const counts = opts.want ?? defaultLevelCounts();
+  const asked = IDEA_LEVELS.filter((l) => (counts[l.code] ?? 0) > 0).map((l) => `${counts[l.code]} ${l.label.toLowerCase()} (effort "${l.code}")`);
+  const avoid = opts.avoidTitles?.length ? `\n\nThese ideas exist already; propose different ones:\n${opts.avoidTitles.map((t) => `- ${xml(t)}`).join("\n")}` : "";
+  const user = `${contextBlock(ctx)}${avoid}\n\nPropose exactly ${asked.join(", ")} distinct article ideas, strongest first within each level.`;
   const out = await runner.run({
     agent: IDEATOR.agent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
     schema: IdeaGeneratorOutputSchema, maxTokens: IDEATOR.maxTokens, effort: IDEATOR.effort, runId: opts.runId,
     estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, IDEATOR.maxTokens),
   });
-  return out.ideas.slice(0, IDEATOR.ideasPerTheme);
+  return takePerLevel(out.ideas, counts);
 }
 
 /** Revise ideas the Contrarian marked "revise": a rebuttal per attack and a revised idea. */
@@ -137,6 +181,11 @@ For each idea give 1–4 attacks (fatal, major or minor), then a verdict:
 - "revise": fixable; the author will answer your attacks and you review again.
 - "reject": a fatal flaw (e.g. already done, no data, no real gap).
 Judge rebuttals from earlier rounds honestly: an answered attack should not be repeated.
+Judge each idea against its difficulty level (its "effort" field):
+${levelLines()}
+Do not reject an easy idea for being small or a hard one for being ambitious. Reject an idea whose
+gap is not real, that is already done, whose data is not available, or that is too weak even for
+its level's venues. An idea whose level does not match its scope should be revised to the right level.
 Scores 0–10: gapStrength (support in the papers), novelty (vs. closest work), feasibility (data,
 method, effort), profileFit (fit with the researcher below). Be strict: 8+ only for strong ideas.
 

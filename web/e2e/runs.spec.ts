@@ -135,6 +135,16 @@ test("see the run's gaps, open a surviving idea, get its LaTeX outline and save 
 
   await page.goto("/ideas?status=rejected");
   await expect(page.getByRole("region", { name: "Rejected ideas" })).toContainText("Still unresolved after 3 contrarian rounds");
+
+  // Difficulty filter: only easy survivors, and the rejected filter keeps the level.
+  await page.goto("/ideas");
+  await page.getByRole("navigation", { name: "Idea difficulty" }).getByRole("link", { name: "Easy" }).click();
+  await expect(page).toHaveURL(/\/ideas\?level=easy$/);
+  const easy = page.getByRole("region", { name: "Ideas" }).getByRole("article");
+  await expect(easy.first()).toContainText("Easy · ≈ 1–3 months");
+  await expect(easy.filter({ hasText: /Medium ·|Hard ·/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Rejected" }).click();
+  await expect(page).toHaveURL(/\/ideas\?status=rejected&level=easy$/);
 });
 
 test("see the AI Radar from the run, filter it, follow a gap link, and refresh with nothing new", async ({ page }) => {

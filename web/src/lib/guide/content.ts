@@ -86,6 +86,8 @@ export const GUIDE_TASKS: GuideTask[] = [
     steps: [
       "Ideas are written from the gaps in the same run, each with method, data, target venues and a score.",
       "Every idea also gets a Contrarian review: the strongest objection a reviewer could raise.",
+      "Each run aims for 2 Easy (≈ 1–3 months, workshops and smaller conferences), 2 Medium (≈ 4–6 months) and 2 Hard (≈ 7–12 months, Q1 journals) ideas that survive. If a level ends short, Sherlock writes replacements once.",
+      "Filter the Ideas tab by All levels / Easy / Medium / Hard.",
       "Press ☆ Save idea to keep one; open it for the extended pitch and Draft outline (LaTeX).",
       "More ideas like this / Fewer ideas like this steer the next runs.",
     ],
