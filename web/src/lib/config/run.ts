@@ -14,6 +14,8 @@ export const SOURCE_DEFAULTS = {
   resultsPerQuery: 100,
   /** OpenAlex API base URL. */
   openAlexBaseUrl: "https://api.openalex.org",
+  /** Minimum gap between Semantic Scholar calls (keyed limit: 1 request/second). */
+  semanticScholarMinIntervalMs: 1_100,
   /** Semantic Scholar Graph API base URL. */
   semanticScholarBaseUrl: "https://api.semanticscholar.org/graph/v1",
 } as const;
