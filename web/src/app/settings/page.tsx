@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { connection } from "next/server";
 import { loadEnv } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";
@@ -7,6 +8,8 @@ import { getSetting } from "@/lib/settings/store";
 import { budgetSummary, getBudgetSettings } from "@/lib/budget/budget";
 import { JCR_IMPORT_SETTING_KEY, type JcrImportResult } from "@/lib/jcr/import";
 import { BudgetMeter } from "@/components/budget-meter";
+import { THEMES } from "@/lib/config/themes";
+import { getProfile } from "@/lib/profile/store";
 import { BudgetForm, JcrImportForm } from "./forms";
 
 const CARD = "rounded-[22px] border border-line bg-card p-6";
@@ -90,18 +93,51 @@ async function BudgetCard() {
   );
 }
 
+/** Status of each theme's research profile, linking to the editor. */
+async function ProfileCard() {
+  await connection();
+  const db = await getDb();
+  const stored = await Promise.all(THEMES.map(async (t) => ({ theme: t, p: await getProfile(db, t.id) })));
+  return (
+    <section className={CARD}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Research profile</h2>
+        <Link href="/settings/profile" className="text-sm font-semibold text-accent">
+          Open ›
+        </Link>
+      </div>
+      <p className="mt-1 text-sm text-mute">Keywords, methods and gaps per theme, built from your papers. Editable.</p>
+      <ul className="mt-4 divide-y divide-line">
+        {stored.map(({ theme, p }) => (
+          <li key={theme.id} className="flex items-center justify-between py-3 text-sm">
+            <span className="font-medium">{theme.label}</span>
+            <span className={p ? (p.source === "fixture" ? "text-warn" : "text-ok") : "text-mute"}>
+              {p
+                ? `${p.source === "fixture" ? "Sample data" : "Built"} · ${p.profile.keywordGroups.reduce((n, g) => n + g.terms.length, 0)} keywords`
+                : "Not built yet"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Loading placeholder matching card size. */
 function CardSkeleton() {
   return <div className={`${CARD} h-40 animate-pulse`} aria-hidden />;
 }
 
-/** Settings: API key status, journal data, budget. */
+/** Settings: API key status, research profile, journal data, budget. */
 export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
       <Suspense fallback={<CardSkeleton />}>
         <KeysCard />
+      </Suspense>
+      <Suspense fallback={<CardSkeleton />}>
+        <ProfileCard />
       </Suspense>
       <Suspense fallback={<CardSkeleton />}>
         <JcrCard />
