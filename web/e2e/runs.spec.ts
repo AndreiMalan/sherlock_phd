@@ -19,6 +19,7 @@ test("run a search in sample mode, see the ranked papers, give feedback and filt
   const progress = page.getByRole("region", { name: "Run progress" });
   await expect(progress.getByRole("heading", { name: "Your ranked papers are ready" })).toBeVisible({ timeout: 60_000 });
   await expect(progress.getByText(/24 papers found · 23 candidates screened/)).toBeVisible();
+  await expect(progress.getByText(/^Computational urbanism · \d{4}–\d{4} · top 5$/)).toBeVisible(); // what the run analyses
   await expect(progress.getByText("AI Radar: 3 new items")).toBeVisible(); // the run's last step checks the feeds
   await progress.getByRole("link", { name: "See top 5" }).click(); // top 5 is the default (user decision 2026-12-24)
 

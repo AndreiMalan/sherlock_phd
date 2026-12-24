@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { resumeRunAction, startRunAction, stopRunAction, type StartRunResult } from "@/app/run-actions";
 import type { RunEstimate } from "@/lib/run/orchestrator";
 import type { RunSnapshot } from "@/lib/run/store";
+import { runScopeLabel } from "@/lib/run/scope-label";
 import { plural } from "@/lib/text";
 
 const BTN = "rounded-full bg-accent px-6 py-2.5 text-sm font-semibold text-white transition-opacity disabled:opacity-50";
@@ -95,6 +96,7 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
           <h2 className="text-lg font-semibold">
             {run.status !== "done" ? STEP_LABEL[run.step] : run.kind === "digest" ? "Your weekly digest is ready" : "Your ranked papers are ready"}
           </h2>
+          {run.scope && <p className="text-sm text-mute">{runScopeLabel(run.scope, run.topN, run.kind)}</p>}
         </div>
         <div className="flex gap-2">
           {live && (

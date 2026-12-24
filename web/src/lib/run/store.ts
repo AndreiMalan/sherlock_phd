@@ -1,3 +1,4 @@
+import type { RunScope } from "./scope-label";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { RUN_LIMITS } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
@@ -45,12 +46,17 @@ export type RunSnapshot = {
   kind: RunKind;
   /** "running" but the worker went silent (e.g. the dev server restarted): offer Resume. */
   stale: boolean;
+  /** Themes, years and focus, for the "what is analysed" line (absent on a just-started placeholder). */
+  scope?: RunScope;
 };
 
 /** The progress view's state for a run, at time `now`. */
 export function toSnapshot(r: RunView, now: Date = new Date()): RunSnapshot {
   const stale = r.status === "running" && (!r.heartbeatAt || now.getTime() - r.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
-  return { id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, kind: r.kind, stale };
+  return {
+    id: r.id, status: r.status, step: r.step, progress: r.progress, message: r.message, stats: r.stats, topN: r.topN, kind: r.kind, stale,
+    scope: { themes: r.themes, fromYear: r.fromYear, toYear: r.toYear, focus: r.focus },
+  };
 }
 
 /** A ranked (or set-aside) paper in a run. */
