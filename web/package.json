@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:coverage": "vitest run --coverage --coverage.include='src/lib/**' --coverage.include='src/app/**/actions.ts' --coverage.exclude='**/*.test.ts'"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -27,6 +28,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
