@@ -24,7 +24,7 @@ function fakeFetch(routes: Record<string, () => Response>) {
   }) as typeof fetch;
   return { impl, seen };
 }
-const pdfResponse = () => new Response(PDF, { headers: { "content-type": "application/pdf" } });
+const pdfResponse = () => new Response(PDF as BodyInit, { headers: { "content-type": "application/pdf" } });
 const json = (o: unknown) => () => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 
 describe("Unpaywall", () => {
@@ -49,7 +49,7 @@ describe("downloadPdf", () => {
     const { impl, seen } = fakeFetch({
       "https://ok.org/": pdfResponse,
       "https://landing.org/": () => new Response("<html>Login</html>", { headers: { "content-type": "text/html" } }),
-      "https://big.org/": () => new Response(PDF, { headers: { "content-length": String(10 ** 9) } }),
+      "https://big.org/": () => new Response(PDF as BodyInit, { headers: { "content-length": String(10 ** 9) } }),
       "https://down.org/": () => new Response("", { status: 503 }),
     });
     expect(await downloadPdf("https://ok.org/p.pdf", { fetchImpl: impl })).toHaveProperty("bytes");
