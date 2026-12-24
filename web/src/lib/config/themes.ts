@@ -19,7 +19,9 @@ export const THEMES: ThemeConfig[] = [
       "ML/DL on street-level and satellite imagery to measure and predict socio-economic and urban metrics in cities.",
     baseline: [
       "street view imagery", "SVI", "streetscape", "Google Street View", "Mapillary", "KartaView",
-      "satellite imagery", "remote sensing", "aerial imagery",
+      "satellite imagery", "remote sensing", "aerial imagery", "very high resolution satellite imagery",
+      "Sentinel-2", "Landsat", "night-time lights", "land cover classification", "building extraction",
+      "street view and satellite fusion", "cross-view learning",
       "semantic segmentation", "panoptic segmentation", "PSPNet", "DeepLabV3+", "Mask2Former", "SegFormer",
       "vision transformer", "ViT", "CLIP", "vision-language model", "multimodal large language model",
       "urban perception", "Place Pulse", "perceived safety", "green view index", "urban greenery", "walkability",
