@@ -21,6 +21,8 @@ export type StructuredCall<T> = {
    * prompt, e.g. the Screener's profile rubric across batches; run those calls sequentially.
    */
   cacheSystem?: boolean;
+  /** Stream the response (required for long inputs/outputs and above the non-streaming token limit). */
+  stream?: boolean;
   user: string;
   /** Output schema: the response is validated against it. */
   schema: z.ZodType<T>;
@@ -40,7 +42,9 @@ export interface AgentRunner {
 }
 
 /** The slice of the Anthropic client the runner uses (lets tests pass a fake). */
-export type MessagesClient = { beta: { messages: { create: Anthropic["beta"]["messages"]["create"] } } };
+export type MessagesClient = {
+  beta: { messages: { create: Anthropic["beta"]["messages"]["create"]; stream: Anthropic["beta"]["messages"]["stream"] } };
+};
 
 /**
  * Upper-bound cost of a call: input estimated from characters, output assumed to
@@ -72,13 +76,14 @@ function parseAnswer<T>(text: string, schema: StructuredCall<T>["schema"]): T | 
  * A runner that calls Claude. Every attempt is budget-checked first and its usage is
  * recorded afterwards, including refusals and malformed or truncated answers (they are billed too).
  * A malformed answer is retried once (spec §9); refusals and truncation are not, as a retry would repeat them.
- * Non-streaming: calls above `AGENT_DEFAULTS.nonStreamingMaxTokens` are refused (streaming arrives with the Reader).
+ * Calls with `stream` use the streaming API (`finalMessage()`); non-streaming calls above
+ * `AGENT_DEFAULTS.nonStreamingMaxTokens` are refused, since the API would time them out.
  */
 export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner {
   return {
     mode: "live",
     async run<T>(call: StructuredCall<T>): Promise<T> {
-      if (call.maxTokens > AGENT_DEFAULTS.nonStreamingMaxTokens) {
+      if (!call.stream && call.maxTokens > AGENT_DEFAULTS.nonStreamingMaxTokens) {
         throw new AgentError(call.agent, "too_many_tokens", `maxTokens ${call.maxTokens} exceeds the non-streaming limit.`);
       }
       for (let attempt = 0; ; attempt++) {
@@ -88,16 +93,19 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
         const fallback = MODEL_FEATURES[call.model].serverFallback
           ? { betas: [AGENT_DEFAULTS.fallbackBeta], fallbacks: "default" as const }
           : {};
-        const response = await client.beta.messages.create({
+        const params: Anthropic.Beta.Messages.MessageCreateParamsNonStreaming = {
           model: call.model,
           max_tokens: call.maxTokens,
           system: call.cacheSystem
-            ? [{ type: "text", text: call.system, cache_control: { type: "ephemeral" } }]
+            ? [{ type: "text" as const, text: call.system, cache_control: { type: "ephemeral" as const } }]
             : call.system,
-          messages: [{ role: "user", content: call.user }],
+          messages: [{ role: "user" as const, content: call.user }],
           output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
           ...fallback,
-        });
+        };
+        const response = call.stream
+          ? await client.beta.messages.stream(params).finalMessage()
+          : await client.beta.messages.create(params);
 
         const u = response.usage;
         await recordUsage(db, {

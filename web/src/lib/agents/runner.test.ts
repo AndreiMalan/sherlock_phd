@@ -79,6 +79,22 @@ describe("createClaudeRunner", () => {
     expect(await runSpendUsd(db, "run-1")).toBeCloseTo(4, 5); // 1M input tokens of Opus
   });
 
+  it("streams when asked, allowing output budgets above the non-streaming limit", async () => {
+    const { client, calls } = fakeClient({});
+    const streamed: Record<string, unknown>[] = [];
+    (client.beta.messages as unknown as { stream: unknown }).stream = (params: Record<string, unknown>) => {
+      streamed.push(params);
+      return { finalMessage: () => (client.beta.messages.create as unknown as (p: unknown) => Promise<unknown>)(params) };
+    };
+    const out = await createClaudeRunner(db, client).run(call({ stream: true, maxTokens: 32_000 }));
+    expect(out).toEqual({ answer: "42" });
+    expect(streamed).toHaveLength(1);
+    expect(streamed[0]).toMatchObject({ max_tokens: 32_000 });
+    expect(calls).toHaveLength(1); // the fake's finalMessage reuses create, so usage is still recorded once
+    const err = await createClaudeRunner(db, client).run(call({ maxTokens: 32_000 })).catch((e) => e);
+    expect(err.reason).toBe("too_many_tokens");
+  });
+
   it("sends no fallback to Haiku (it has none) and caches the system prompt when asked", async () => {
     const { client, calls } = fakeClient({ model: "claude-haiku-5-5" });
     await createClaudeRunner(db, client).run(call({ model: "claude-haiku-5-5", cacheSystem: true }));
