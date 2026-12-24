@@ -37,3 +37,13 @@ export const RUN_DEFAULTS = {
   papersPerRunOptions: [5, 10, 15, 20],
   maxCandidates: 300,
 } as const;
+
+/** Agent-call defaults. */
+export const AGENT_DEFAULTS = {
+  /** Rough characters per token for English research text, used for pre-call estimates. */
+  charsPerToken: 3.5,
+  /** Above this `max_tokens` the SDK requires streaming (10-minute non-streaming limit). */
+  nonStreamingMaxTokens: 21_000,
+  /** Beta that enables the server-side refusal fallback. */
+  fallbackBeta: "server-side-fallback-2026-07-01",
+} as const;

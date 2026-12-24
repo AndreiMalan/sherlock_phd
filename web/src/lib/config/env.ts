@@ -13,6 +13,10 @@ const EnvSchema = z.object({
   JCR_XLSX_PATH: z.string().default("JCR_Concatenat_Editia 2024.xlsx"),
   FULLTEXT_DIR: z.string().default("Full_text_articles"),
   PGLITE_DIR: z.string().default(".data/pglite"),
+  /** "fixture" replays saved agent outputs: no network, no cost. */
+  SHERLOCK_AGENT_MODE: z.enum(["live", "fixture"]).default("live"),
+  /** Folder of agent fixtures, relative to the web app. */
+  SHERLOCK_FIXTURE_DIR: z.string().default("fixtures/agents"),
 });
 
 /** Parsed, typed environment configuration. */

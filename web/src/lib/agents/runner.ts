@@ -1,0 +1,136 @@
+import fs from "node:fs";
+import path from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { z } from "zod";
+import { checkBudget, recordUsage } from "@/lib/budget/budget";
+import { costUsd } from "@/lib/budget/cost";
+import type { Env } from "@/lib/config/env";
+import { AGENT_DEFAULTS, MODEL_PRICING, type ModelId } from "@/lib/config/models";
+import type { Db } from "@/lib/db/client";
+import { AgentError, BudgetExceededError } from "./errors";
+
+/** One structured-output agent call. */
+export type StructuredCall<T> = {
+  /** Agent name; also the fixture file name (`<agent>.json`). */
+  agent: string;
+  model: ModelId;
+  system: string;
+  user: string;
+  /** Output schema: the response is validated against it. */
+  schema: z.ZodType<T>;
+  maxTokens: number;
+  effort: "low" | "medium" | "high" | "xhigh";
+  /** Groups calls under one run for the per-run cap. */
+  runId?: string;
+  /** Upper-bound cost estimate, checked against the budget before the call. */
+  estimateUsd: number;
+};
+
+/** Runs agent calls, either against Claude ("live") or saved outputs ("fixture"). */
+export interface AgentRunner {
+  readonly mode: "live" | "fixture";
+  /** Run one call and return its validated output. */
+  run<T>(call: StructuredCall<T>): Promise<T>;
+}
+
+/** The slice of the Anthropic client the runner uses (lets tests pass a fake). */
+export type MessagesClient = { beta: { messages: { parse: Anthropic["beta"]["messages"]["parse"] } } };
+
+/**
+ * Upper-bound cost of a call: input estimated from characters, output assumed to
+ * use the whole `maxOutputTokens` budget (thinking counts as output).
+ */
+export function estimateCallUsd(model: ModelId, inputChars: number, maxOutputTokens: number): number {
+  return costUsd(model, {
+    inputTokens: Math.ceil(inputChars / AGENT_DEFAULTS.charsPerToken),
+    outputTokens: maxOutputTokens,
+  });
+}
+
+/** The model to bill: the one that answered (after a fallback) if we know its price, else the requested one. */
+function billedModel(requested: ModelId, answered: string | undefined): ModelId {
+  return answered && answered in MODEL_PRICING ? (answered as ModelId) : requested;
+}
+
+/**
+ * A runner that calls Claude. Every call is budget-checked first and its usage is
+ * recorded afterwards, including refusals and truncated answers (they are billed too).
+ */
+export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner {
+  return {
+    mode: "live",
+    async run<T>(call: StructuredCall<T>): Promise<T> {
+      if (call.maxTokens > AGENT_DEFAULTS.nonStreamingMaxTokens) {
+        throw new AgentError(call.agent, "too_many_tokens", `maxTokens ${call.maxTokens} exceeds the non-streaming limit.`);
+      }
+      const check = await checkBudget(db, { runId: call.runId, nextEstimateUsd: call.estimateUsd });
+      if (!check.allowed) throw new BudgetExceededError(call.agent, check, call.estimateUsd);
+
+      const response = await client.beta.messages.parse({
+        model: call.model,
+        max_tokens: call.maxTokens,
+        system: call.system,
+        messages: [{ role: "user", content: call.user }],
+        output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
+        betas: [AGENT_DEFAULTS.fallbackBeta],
+        fallbacks: "default",
+      });
+
+      const u = response.usage;
+      await recordUsage(db, {
+        runId: call.runId,
+        agent: call.agent,
+        model: billedModel(call.model, response.model),
+        inputTokens: u.input_tokens,
+        outputTokens: u.output_tokens,
+        cacheReadTokens: u.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+      });
+
+      if (response.stop_reason === "refusal") {
+        throw new AgentError(call.agent, "refusal", "Claude declined this request.");
+      }
+      if (response.stop_reason === "max_tokens") {
+        throw new AgentError(call.agent, "max_tokens", `The answer was cut off at ${call.maxTokens} tokens.`);
+      }
+      const parsed = response.parsed_output as T | null | undefined;
+      if (parsed === null || parsed === undefined) {
+        throw new AgentError(call.agent, "invalid_output", `The answer did not match the expected format (${response.stop_reason}).`);
+      }
+      return parsed;
+    },
+  };
+}
+
+/** A runner that replays `<dir>/<agent>.json`, validated against the call's schema. No network, no cost. */
+export function createFixtureRunner(dir: string): AgentRunner {
+  return {
+    mode: "fixture",
+    async run<T>(call: StructuredCall<T>): Promise<T> {
+      const file = path.join(dir, `${call.agent}.json`);
+      if (!fs.existsSync(file)) {
+        throw new AgentError(call.agent, "missing_fixture", `No fixture for "${call.agent}" at ${file}.`);
+      }
+      const result = call.schema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
+      if (!result.success) {
+        throw new AgentError(call.agent, "invalid_output", `Fixture ${file} does not match the schema: ${result.error.message}`);
+      }
+      return result.data;
+    },
+  };
+}
+
+/**
+ * The runner for this environment: fixture mode when `SHERLOCK_AGENT_MODE=fixture`,
+ * otherwise live, which requires `ANTHROPIC_API_KEY`.
+ */
+export function getRunner(db: Db, env: Env): AgentRunner {
+  if (env.SHERLOCK_AGENT_MODE === "fixture") {
+    return createFixtureRunner(path.resolve(/*turbopackIgnore: true*/ process.cwd(), env.SHERLOCK_FIXTURE_DIR));
+  }
+  if (!env.ANTHROPIC_API_KEY) {
+    throw new AgentError("runner", "missing_key", "Add ANTHROPIC_API_KEY to web/.env.local (see Settings → Keys).");
+  }
+  return createClaudeRunner(db, new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }));
+}
