@@ -14,7 +14,7 @@ import type { ThemeProfile } from "@/lib/profile/schema";
 import { estimateScreenUsd, screenPapers, type ScreenExamples } from "@/lib/screener/screener";
 import type { InactiveSource } from "@/lib/sources/registry";
 import type { Candidate, Source } from "@/lib/sources/types";
-import { dedupe, type Hit } from "./dedupe";
+import { dedupe, hitsFor, type Hit } from "./dedupe";
 import { enrichWithJournals } from "./enrich";
 import { prefilter } from "./prefilter";
 import { planQueries } from "./queries";
@@ -276,11 +276,12 @@ async function knownPapers(db: Db, profiles: ThemeProfile[]): Promise<{ doi: str
 }
 
 /** The stored part of a found paper (run-specific fields are kept on run_papers). */
-function paperData(p: FoundPaper): Omit<FoundPaper, "themes" | "queryHits"> {
+function paperData(p: FoundPaper): Omit<FoundPaper, "themes" | "queryHits" | "fusion"> {
   const data: Partial<FoundPaper> = { ...p };
   delete data.themes;
   delete data.queryHits;
-  return data as Omit<FoundPaper, "themes" | "queryHits">;
+  delete data.fusion;
+  return data as Omit<FoundPaper, "themes" | "queryHits" | "fusion">;
 }
 
 /**
@@ -292,7 +293,7 @@ async function stepSelect(db: Db, run: RunRow): Promise<void> {
   const profiles = run.profiles as ThemeProfile[];
   const themes = run.themes as ThemeId[];
   const rows = await db.select().from(runQueries).where(and(eq(runQueries.runId, run.id), eq(runQueries.status, "done")));
-  const hits: Hit[] = rows.flatMap((r) => ((r.hits ?? []) as Candidate[]).map((candidate) => ({ candidate, theme: r.theme as ThemeId, query: r.query })));
+  const hits: Hit[] = rows.flatMap((r) => hitsFor((r.hits ?? []) as Candidate[], r.theme as ThemeId, r.query));
   const found = dedupe(hits);
   const { toScreen, setAside, overLimit } = prefilter(found, profiles, await knownPapers(db, profiles), RUN_LIMITS.maxCandidates);
   const enriched = await enrichWithJournals(db, toScreen);

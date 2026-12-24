@@ -8,4 +8,6 @@ export type FoundPaper = Omit<Candidate, "source" | "sourceId"> & {
   themes: ThemeId[];
   /** Number of distinct queries that returned it. */
   queryHits: number;
+  /** Reciprocal rank fusion of its positions across queries (higher = found early by more queries). */
+  fusion: number;
 };

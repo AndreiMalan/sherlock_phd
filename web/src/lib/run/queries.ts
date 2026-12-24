@@ -25,7 +25,11 @@ export function groupClause(group: KeywordGroup, termsPerClause: number = QUERY_
  * related ones. Below the minimum, the second core group becomes a second anchor. An optional
  * focus is ANDed to every query. Queries over the length limit lose terms until they fit.
  */
-export function planQueries(profile: ThemeProfile, focus?: string): PlannedQuery[] {
+export function planQueries(
+  profile: ThemeProfile,
+  focus?: string,
+  termsPerClause: number = QUERY_DEFAULTS.termsPerClause,
+): PlannedQuery[] {
   const core = profile.keywordGroups.filter((g) => g.importance === "core");
   const related = profile.keywordGroups.filter((g) => g.importance === "related");
   const ordered = [...core, ...related];
@@ -34,7 +38,7 @@ export function planQueries(profile: ThemeProfile, focus?: string): PlannedQuery
 
   /** Build one query, shrinking clauses until it fits the length limit. */
   const build = (groups: KeywordGroup[]): PlannedQuery | null => {
-    for (let n = QUERY_DEFAULTS.termsPerClause; n >= 1; n--) {
+    for (let n = termsPerClause; n >= 1; n--) {
       const parts = [...groups.map((g) => groupClause(g, n)), focusClause].filter(Boolean);
       const query = parts.join(" AND ");
       if (query && query.length <= QUERY_DEFAULTS.maxQueryChars) return { theme: profile.theme, query, concepts: groups.map((g) => g.concept) };

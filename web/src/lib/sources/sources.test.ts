@@ -106,7 +106,10 @@ describe("OpenAlex mapping", () => {
   it("builds a filter URL with commas removed from the query and the date range", () => {
     expect(filterSafe('("street view", SVI) AND hedonic | price')).toBe('("street view" SVI) AND hedonic price');
     const url = new URL(worksUrl('"street view" AND price', { fromYear: 2015, toYear: 2026, maxResults: 50 }, "*", KEY, 50));
-    expect(url.searchParams.get("filter")).toBe('title_and_abstract.search:"street view" AND price,from_publication_date:2015-01-01,to_publication_date:2026-12-31');
+    // Default field: title, abstract and indexed full text (finds papers whose abstract OpenAlex lacks).
+    expect(url.searchParams.get("filter")).toBe('default.search:"street view" AND price,from_publication_date:2015-01-01,to_publication_date:2026-12-31');
+    const narrow = new URL(worksUrl("x", { fromYear: 2015, toYear: 2026, maxResults: 50 }, "*", KEY, 50, "title_and_abstract"));
+    expect(narrow.searchParams.get("filter")).toMatch(/^title_and_abstract\.search:x,/);
     expect(url.searchParams.get("per_page")).toBe("50");
     expect(url.searchParams.get("cursor")).toBe("*");
     expect(url.searchParams.get("select")).toContain("abstract_inverted_index");

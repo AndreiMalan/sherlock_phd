@@ -83,9 +83,12 @@ export function filterSafe(query: string): string {
 }
 
 /** Build the /works URL for one page. */
-export function worksUrl(query: string, filters: SearchFilters, cursor: string, apiKey: string, perPage: number): string {
+export function worksUrl(
+  query: string, filters: SearchFilters, cursor: string, apiKey: string, perPage: number,
+  searchField: OpenAlexSearchField = SOURCE_DEFAULTS.openAlexSearchField,
+): string {
   const filter = [
-    `title_and_abstract.search:${filterSafe(query)}`,
+    `${searchField}.search:${filterSafe(query)}`,
     `from_publication_date:${filters.fromYear}-01-01`,
     `to_publication_date:${filters.toYear}-12-31`,
   ].join(",");
@@ -110,7 +113,11 @@ export async function openAlexBudget(apiKey: string, http: FetchOptions = {}): P
 }
 
 /** The OpenAlex search source: cursor-paged title+abstract search, retracted works dropped. */
-export function createOpenAlexSource(apiKey: string, http: FetchOptions = {}): Source {
+/** Which OpenAlex text the query searches: title + abstract, or "default" (title, abstract and indexed full text). */
+export type OpenAlexSearchField = "title_and_abstract" | "default";
+
+/** OpenAlex search; `searchField` overrides the configured default (used by the validation script). */
+export function createOpenAlexSource(apiKey: string, http: FetchOptions = {}, searchField?: OpenAlexSearchField): Source {
   return {
     id: "openalex",
     async search(query, filters) {
@@ -118,7 +125,7 @@ export function createOpenAlexSource(apiKey: string, http: FetchOptions = {}): S
       let cursor: string | null = "*";
       while (cursor && out.length < filters.maxResults) {
         const perPage = Math.min(SOURCE_DEFAULTS.openAlexPerPage, filters.maxResults - out.length);
-        const page: OpenAlexPage = await fetchJson<OpenAlexPage>(worksUrl(query, filters, cursor, apiKey, perPage), { ...http, redact: [apiKey] });
+        const page: OpenAlexPage = await fetchJson<OpenAlexPage>(worksUrl(query, filters, cursor, apiKey, perPage, searchField), { ...http, redact: [apiKey] });
         for (const w of page.results) {
           const c = workToCandidate(w);
           if (c.title && !c.isRetracted) out.push(c);

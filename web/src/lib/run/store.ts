@@ -49,7 +49,7 @@ export function toSnapshot(r: RunView, now: Date = new Date()): RunSnapshot {
 /** A ranked (or set-aside) paper in a run. */
 export type RankedPaper = {
   paperId: number;
-  paper: Omit<FoundPaper, "themes" | "queryHits">;
+  paper: Omit<FoundPaper, "themes" | "queryHits" | "fusion">;
   theme: ThemeId;
   rank: number | null;
   total: number | null;

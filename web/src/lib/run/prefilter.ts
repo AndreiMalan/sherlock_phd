@@ -70,6 +70,8 @@ export function prefilter(
     if (reason) setAside.push({ paper, reason });
     else keep.push({ ...paper, keywordScore: keywordScore(paper, profiles) });
   }
-  keep.sort((a, b) => b.keywordScore - a.keywordScore || b.citedBy - a.citedBy);
+  // Rank fusion first (it uses each search engine's own relevance order, and works for papers
+  // whose abstract is missing); keyword score and citations break ties.
+  keep.sort((a, b) => b.fusion - a.fusion || b.keywordScore - a.keywordScore || b.citedBy - a.citedBy);
   return { toScreen: keep.slice(0, maxCandidates), setAside, overLimit: Math.max(0, keep.length - maxCandidates) };
 }

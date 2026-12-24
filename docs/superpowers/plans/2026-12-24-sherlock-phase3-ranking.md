@@ -33,3 +33,23 @@ Spec: §4 (sources), §5 (pipeline steps 1–5), §5.3 (feedback), §6.1 (score)
 - **Already-known papers** (seed DOIs and titles) are set aside with the reason "already in your collection" rather than ranked separately. The Papers tab lists them under their own heading.
 - **Real profiles:** urbanism gives 31 queries and orchestration 21; the longest is 374 characters. A "Both" run is about 52 search calls ≈ $0.05 of the free OpenAlex budget.
 
+- **Journal points:** Q1 18 / Q2 13 / Q3 8 / Q4 3, plus up to 4 for the position within the quartile (AIS rank), plus up to 3 for the FSEGA field: InfoEconomics +3, Core ECO +2, Connex +1 (order confirmed by the user, 2026-12-24). Not in JCR = 0, labelled.
+- **Haiku 5.5 has no server-side fallback**, and sending `fallbacks` to it is ignored (a list returns 400). The runner sends the fallback beta only to models that have it (`MODEL_FEATURES`). The Screener caches its system prompt (the profile rubric, sent with every batch).
+- **Screener failures:** a batch that is cut off, malformed or declined is split in half and retried, down to single papers, which are then marked "could not be rated". Missing ratings are retried once. Budget and network errors pause the run.
+- **Fixture mode uses a sample search source only** (`fixtures/sources/search.json`), even when real keys are in `.env.local`, so tests and demos never spend OpenAlex budget.
+- **Saved papers** are set aside in later runs as "already in your collection", like seed papers.
+
+## Validation (Task 9, 2026-12-24)
+`scripts/validate-search.ts` searches with the real profiles (no Claude call) and checks recall of the user's seed papers (not their own, not labelled irrelevant, 2017–2026; 44 for urbanism). Measured on urbanism, cached in `.data/validation/`:
+
+| Variant | Found | Kept in top 300 |
+|---|---|---|
+| Planned (6 terms per concept, title + abstract search, keyword-count prefilter) | 20 (45%) | 15 (34%) |
+| All terms per concept | 22 (50%) | 13 (30%) |
+| OpenAlex `default.search` (title, abstract and indexed full text) | 22 (50%) | 13 (30%) |
+| Both | 29 (66%) | 11 (25%) |
+| Both + reciprocal rank fusion prefilter (shipped) | 29 (66%) | 16 (36%) |
+
+Causes found: OpenAlex lacks abstracts for some publishers (e.g. "Valuing curb appeal"), so a two-concept query could only match the title; and only the first 6 of up to 22 terms per concept were used. Keyword counts ranked papers without abstracts low; **rank fusion** (sum of 1/(60 + position) over the queries that returned a paper) uses each engine's own relevance order instead. With fusion, 22 of the 26 found seeds rank within the top 500 and 16 within the top 300, so the 300-candidate cap (spec §8) is now the main limit. Most seeds not found are generic deep-learning papers (CNN surveys, Mask2Former, indoor segmentation) that an urbanism query should not return.
+
+Orchestration: 1,246 of 1,530 found papers are set aside as non-journal items (623 preprints, mostly arXiv and Zenodo; about 340 conference papers such as ICLR, EMNLP, ICML and ACL), as spec §6.1 requires ("they go to AI Radar").

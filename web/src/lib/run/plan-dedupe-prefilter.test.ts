@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { QUERY_DEFAULTS } from "@/lib/config/run";
+import { PREFILTER_DEFAULTS, QUERY_DEFAULTS, SOURCE_DEFAULTS } from "@/lib/config/run";
 import { ProfileBuilderOutputSchema, type ThemeProfile } from "@/lib/profile/schema";
 import type { Candidate } from "@/lib/sources/types";
-import { dedupe, type Hit } from "./dedupe";
+import { dedupe, hitsFor, type Hit } from "./dedupe";
 import { keywordScore, prefilter } from "./prefilter";
 import { groupClause, planQueries, quoteTerm } from "./queries";
 import type { FoundPaper } from "./types";
@@ -72,6 +72,37 @@ describe("query planning", () => {
   });
 });
 
+describe("rank fusion", () => {
+  it("numbers ranked sources' hits and leaves unordered ones unnumbered", () => {
+    const hs = hitsFor([cand({ doi: "10.1/a" }), cand({ doi: "10.1/b" })], "urbanism", "q");
+    expect(hs.map((h) => h.position)).toEqual([1, 2]);
+    expect(hitsFor([cand({ source: "semanticscholar" })], "urbanism", "q")[0].position).toBeNull();
+  });
+
+  it("sums 1/(k + best position) over distinct query and source, so early and frequent hits win", () => {
+    const k = PREFILTER_DEFAULTS.fusionK;
+    const papers = dedupe([
+      { ...hit({ doi: "10.1/a" }, "q1"), position: 1 },
+      { ...hit({ doi: "10.1/a" }, "q1"), position: 7 }, // same list again: best position counts once
+      { ...hit({ doi: "10.1/a" }, "q2"), position: 3 },
+      { ...hit({ doi: "10.1/a", source: "semanticscholar" }, "q2"), position: null },
+      { ...hit({ doi: "10.1/b" }, "q1"), position: 2 },
+    ]);
+    const a = papers.find((p) => p.doi === "10.1/a")!;
+    const b = papers.find((p) => p.doi === "10.1/b")!;
+    expect(a.fusion).toBeCloseTo(1 / (k + 1) + 1 / (k + 3) + 1 / (k + SOURCE_DEFAULTS.resultsPerQuery), 12);
+    expect(b.fusion).toBeCloseTo(1 / (k + 2), 12);
+    expect(dedupe([hit({ doi: "10.1/c" })])[0].fusion).toBeCloseTo(1 / (k + SOURCE_DEFAULTS.resultsPerQuery), 12); // no position given
+  });
+
+  it("orders candidates by fusion first, then keyword score", () => {
+    const strongKeywords = found({ doi: "10.1/kw", title: "Street view imagery street view imagery", fusion: 0.001 });
+    const earlyHit = found({ doi: "10.1/early", title: "Curb appeal and home values", abstract: null, fusion: 0.03 });
+    const { toScreen } = prefilter([strongKeywords, earlyHit], [URBAN], []);
+    expect(toScreen.map((p) => p.doi)).toEqual(["10.1/early", "10.1/kw"]);
+  });
+});
+
 describe("dedupe", () => {
   it("merges by DOI across sources, preferring OpenAlex facts and the richest abstract", () => {
     const [p] = dedupe([
@@ -110,7 +141,7 @@ describe("dedupe", () => {
 function found(over: Partial<FoundPaper> = {}): FoundPaper {
   const { source, sourceId, ...rest } = cand();
   void source; void sourceId;
-  return { ...rest, sourceIds: { openalex: "W1" }, themes: ["urbanism"], queryHits: 1, ...over };
+  return { ...rest, sourceIds: { openalex: "W1" }, themes: ["urbanism"], queryHits: 1, fusion: 0, ...over };
 }
 
 describe("prefilter", () => {

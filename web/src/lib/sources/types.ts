@@ -1,6 +1,12 @@
 /** Which plug-in a candidate came from. */
 export type SourceId = "openalex" | "semanticscholar";
 
+/**
+ * Whether a source returns results best-first. OpenAlex sorts searches by relevance; Semantic
+ * Scholar's bulk search does not, so its positions carry no meaning for rank fusion.
+ */
+export const SOURCE_RESULTS_RANKED: Record<SourceId, boolean> = { openalex: true, semanticscholar: false };
+
 /** A paper found by a source, normalized so all sources look the same. */
 export type Candidate = {
   source: SourceId;

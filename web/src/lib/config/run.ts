@@ -14,6 +14,8 @@ export const SOURCE_DEFAULTS = {
   openAlexPerPage: 100,
   /** Results kept per query and source. */
   resultsPerQuery: 100,
+  /** Text OpenAlex searches: "title_and_abstract", or "default" (title, abstract and indexed full text). */
+  openAlexSearchField: "default" as "title_and_abstract" | "default",
   /** OpenAlex API base URL. */
   openAlexBaseUrl: "https://api.openalex.org",
   /** Minimum gap between Semantic Scholar calls (keyed limit: 1 request/second). */
@@ -29,8 +31,8 @@ export const QUERY_DEFAULTS = {
   /** Target number of queries per theme. */
   minQueries: 20,
   maxQueries: 40,
-  /** Terms OR-ed together per concept group in one query. */
-  termsPerClause: 6,
+  /** Terms OR-ed together per concept group in one query (all of a group's terms fit; the length limit trims). */
+  termsPerClause: 30,
   /** OpenAlex rejects longer search strings. */
   maxQueryChars: 1_500,
 } as const;
@@ -44,6 +46,11 @@ export const PREFILTER_DEFAULTS = {
   queryHitWeight: 1,
   /** Work types that enter the ranking; other types (preprints, …) are set aside for AI Radar. */
   rankedTypes: ["article", "review"],
+  /**
+   * Reciprocal rank fusion constant: a paper earns 1 / (k + position) for each query that returned
+   * it at that position. Standard value; validated on the user's seed papers (see the Phase 3 plan).
+   */
+  fusionK: 60,
 } as const;
 
 /** Run-wide limits (re-exported from the spec defaults in models.ts). */
