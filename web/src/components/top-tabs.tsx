@@ -11,6 +11,7 @@ export const TABS = [
   { href: "/radar", label: "Radar" },
   { href: "/library", label: "Library" },
   { href: "/settings", label: "Settings" },
+  { href: "/guide", label: "Guide" },
 ] as const;
 
 /** Apple-style segmented navigation; highlights the active section. */
