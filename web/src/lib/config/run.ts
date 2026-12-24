@@ -1,3 +1,5 @@
+import { RUN_DEFAULTS } from "./models";
+
 /** Network and run tunables for Phase 3 (spec §4, §8, §9). */
 export const SOURCE_DEFAULTS = {
   /** Abort one HTTP request after this long. */
@@ -19,3 +21,28 @@ export const SOURCE_DEFAULTS = {
   /** Semantic Scholar Graph API base URL. */
   semanticScholarBaseUrl: "https://api.semanticscholar.org/graph/v1",
 } as const;
+
+/** Query planning (spec §5 step 1). */
+export const QUERY_DEFAULTS = {
+  /** Target number of queries per theme. */
+  minQueries: 20,
+  maxQueries: 40,
+  /** Terms OR-ed together per concept group in one query. */
+  termsPerClause: 6,
+  /** OpenAlex rejects longer search strings. */
+  maxQueryChars: 1_500,
+} as const;
+
+/** Keyword prefilter before screening (spec §5 step 5). */
+export const PREFILTER_DEFAULTS = {
+  /** Points per matched core / related term in title or abstract. */
+  coreWeight: 2,
+  relatedWeight: 1,
+  /** Points per query that found the paper (several queries = more central). */
+  queryHitWeight: 1,
+  /** Work types that enter the ranking; other types (preprints, …) are set aside for AI Radar. */
+  rankedTypes: ["article", "review"],
+} as const;
+
+/** Run-wide limits (re-exported from the spec defaults in models.ts). */
+export const RUN_LIMITS = { maxCandidates: RUN_DEFAULTS.maxCandidates } as const;

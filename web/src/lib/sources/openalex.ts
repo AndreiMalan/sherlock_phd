@@ -25,7 +25,13 @@ export type OpenAlexWork = {
   open_access: { is_oa: boolean | null; oa_url: string | null } | null;
   best_oa_location: { pdf_url: string | null; landing_page_url: string | null } | null;
   primary_location: {
-    source: { display_name: string | null; type: string | null; issn_l: string | null; issn: string[] | null } | null;
+    source: {
+      display_name: string | null;
+      type: string | null;
+      issn_l: string | null;
+      issn: string[] | null;
+      is_suspected_hijacked?: boolean | null;
+    } | null;
   } | null;
   authorships: { author: { display_name: string | null } | null }[] | null;
   abstract_inverted_index: Record<string, number[]> | null;
@@ -61,6 +67,7 @@ export function workToCandidate(w: OpenAlexWork): Candidate {
     type: w.type,
     citedBy: w.cited_by_count ?? 0,
     isRetracted: w.is_retracted === true,
+    suspectHijacked: src?.is_suspected_hijacked === true,
     isOa: w.open_access?.is_oa === true,
     oaUrl: w.best_oa_location?.pdf_url ?? w.open_access?.oa_url ?? null,
     authors: (w.authorships ?? []).flatMap((a) => (a.author?.display_name ? [a.author.display_name] : [])).slice(0, MAX_AUTHORS),

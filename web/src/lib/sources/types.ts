@@ -22,6 +22,8 @@ export type Candidate = {
   type: string | null;
   citedBy: number;
   isRetracted: boolean;
+  /** The venue is flagged as a suspected hijacked journal (OpenAlex). */
+  suspectHijacked: boolean;
   isOa: boolean;
   /** Best open-access URL (PDF preferred), or null. */
   oaUrl: string | null;

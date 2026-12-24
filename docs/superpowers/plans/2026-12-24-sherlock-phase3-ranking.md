@@ -27,3 +27,9 @@ Spec: §4 (sources), §5 (pipeline steps 1–5), §5.3 (feedback), §6.1 (score)
 7. **UI**: Home run form with estimate + progress + Stop; Papers tab ranked list with breakdown, reasons, filters, 👍/👎. Playwright in fixture mode.
 8. **Save to Library (user request, 2026-12-24).** ☆ Save on every paper (list and detail). The Library tab is **one Library with two sections**: *Saved papers* now (score, journal quality, why recommended, screener reason) and *Saved ideas* (Phase 5). The full-text analysis from Phase 4 attaches to saved papers automatically. Saved papers are never re-shown as "new". Table `library_items(kind paper|idea, ref_id, saved_at, note)`.
 9. **Ranking validation** (Article_selection relevant papers' rank percentile) + live run with the user's OpenAlex key.
+
+## Deviations
+- **Exclusions are not turned into `NOT` clauses.** The Profile Builder writes them as sentences ("Indoor scene segmentation for robotics or AR"), which are useless as search operators and would wrongly cut results. The Screener applies them instead.
+- **Already-known papers** (seed DOIs and titles) are set aside with the reason "already in your collection" rather than ranked separately. The Papers tab lists them under their own heading.
+- **Real profiles:** urbanism gives 31 queries and orchestration 21; the longest is 374 characters. A "Both" run is about 52 search calls ≈ $0.05 of the free OpenAlex budget.
+

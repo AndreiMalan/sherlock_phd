@@ -87,9 +87,15 @@ describe("OpenAlex mapping", () => {
       source: "openalex", sourceId: "W123", doi: "10.1016/j.landurbplan.2021.104217",
       title: "Street view imagery in urban analytics and GIS: A review", abstract: "Street view imagery is useful imagery",
       year: 2021, publicationDate: "2021-11-01", venue: "Landscape and Urban Planning", venueType: "journal",
-      issns: ["0169-2046", "1872-6062"], type: "article", citedBy: 512, isRetracted: false, isOa: true,
+      issns: ["0169-2046", "1872-6062"], type: "article", citedBy: 512, isRetracted: false, suspectHijacked: false, isOa: true,
       oaUrl: "https://example.org/paper.pdf", authors: ["Filip Biljecki", "Koichi Ito"],
     });
+  });
+
+  it("flags suspected hijacked journals", () => {
+    const w = work();
+    w.primary_location!.source!.is_suspected_hijacked = true;
+    expect(workToCandidate(w).suspectHijacked).toBe(true);
   });
 
   it("handles missing source, DOI, abstract and OA", () => {

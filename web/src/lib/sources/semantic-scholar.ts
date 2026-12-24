@@ -71,7 +71,8 @@ export function s2ToCandidate(p: S2Paper): Candidate {
     issns,
     type: mapType(p.publicationTypes),
     citedBy: p.citationCount ?? 0,
-    isRetracted: false, // S2 does not report retractions; OpenAlex data wins on merge
+    isRetracted: false, // S2 does not report retractions or hijacked journals; OpenAlex data wins on merge
+    suspectHijacked: false,
     isOa: p.isOpenAccess === true,
     oaUrl: p.openAccessPdf?.url ?? null,
     authors: (p.authors ?? []).flatMap((a) => (a.name ? [a.name] : [])).slice(0, MAX_AUTHORS),
