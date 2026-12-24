@@ -48,6 +48,20 @@ export const usageEvents = pgTable(
   (t) => [index("usage_created_idx").on(t.createdAt), index("usage_run_idx").on(t.runId)],
 );
 
+/**
+ * One research profile per theme. `base` is what the Profile Builder produced;
+ * `overrides` are the user's edits, kept across rebuilds and applied on read.
+ */
+export const themeProfiles = pgTable("theme_profiles", {
+  theme: text("theme").primaryKey(),
+  base: jsonb("base").notNull(),
+  overrides: jsonb("overrides").notNull().default([]),
+  /** "live" (built by Claude) or "fixture" (sample data). */
+  source: text("source").notNull(),
+  builtAt: timestamp("built_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Insert type for journals. */
 export type NewJournal = typeof journals.$inferInsert;
 /** Select type for journals. */
