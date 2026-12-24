@@ -14,6 +14,7 @@ Spec: §4 (sources), §5 (pipeline steps 1–5), §5.3 (feedback), §6.1 (score)
 - Semantic Scholar: optional (`x-api-key` header), `/graph/v1/paper/search/bulk`; skipped without a key.
 - Run limits from `RUN_DEFAULTS` (N = 10, ≤ 300 candidates screened); new tunables live in `src/lib/config/run.ts`.
 - Score weights "Balanced": relevance 45, journal 25 (Q1 18 / Q2 13 / Q3 8 / Q4 3 + ≤ 4 AIS percentile + ≤ 3 preferred field), citations 15 (citations/year percentile), recency 15 (linear over the year range).
+- Verified live 2026-12-24: all selected OpenAlex fields exist with the expected names; a search costs $0.001. `primary_location.source.is_suspected_hijacked` → warn and exclude from the ranking.
 - Network code is tested only against recorded fixtures (`web/fixtures/sources/*.json`); there are no live calls in tests.
 
 ## Tasks
@@ -24,4 +25,5 @@ Spec: §4 (sources), §5 (pipeline steps 1–5), §5.3 (feedback), §6.1 (score)
 5. **Screener agent** (Haiku, batches of 20, relevance 0–45 + reason; 👍/👎 examples; fixture) + feedback table.
 6. **Orchestrator + run store** (tables runs, papers, run_papers, feedback; resumable steps; Stop; progress; report; budget pause).
 7. **UI**: Home run form with estimate + progress + Stop; Papers tab ranked list with breakdown, reasons, filters, 👍/👎. Playwright in fixture mode.
-8. **Ranking validation** (Article_selection relevant papers' rank percentile) + live run with the user's OpenAlex key.
+8. **Save to Library (user request, 2026-12-24).** ☆ Save on every paper (list and detail). The Library tab is **one Library with two sections**: *Saved papers* now (score, journal quality, why recommended, screener reason) and *Saved ideas* (Phase 5). The full-text analysis from Phase 4 attaches to saved papers automatically. Saved papers are never re-shown as "new". Table `library_items(kind paper|idea, ref_id, saved_at, note)`.
+9. **Ranking validation** (Article_selection relevant papers' rank percentile) + live run with the user's OpenAlex key.
