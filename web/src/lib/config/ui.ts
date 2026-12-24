@@ -8,6 +8,8 @@ export const UI_DEFAULTS = {
   selectableYears: 15,
   /** Runs listed in the Papers tab's run picker. */
   recentRuns: 8,
+  /** Finished runs whose actual spend vs. estimate gives the "usually about $X" line on Home. */
+  typicalFromRuns: 5,
   /** Longest note a user can keep on a saved Library item. */
   maxNoteChars: 2_000,
   /** Name of the user's university library, on the "Download via …" button (LIBRARY_PROXY_PREFIX). */

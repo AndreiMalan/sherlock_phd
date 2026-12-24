@@ -90,6 +90,11 @@ export const SCREENER = {
   effort: "low",
   /** Papers per call. */
   batchSize: 20,
+  /**
+   * Batches screened at the same time (after the first, which writes the prompt cache the others
+   * read). Same calls and answers, about this many times faster; the SDK retries rate limits.
+   */
+  concurrency: 3,
   /** Output budget per call, including adaptive thinking (20 ratings ≈ 1.5K tokens of JSON). */
   maxTokens: 8_000,
   /** Abstract characters sent per paper (long abstracts are cut). */
@@ -114,6 +119,8 @@ export const READER = {
   maxChars: 80_000,
   /** Abstract-only analyses get a smaller output budget. */
   abstractMaxTokens: 4_000,
+  /** Papers read at the same time (each is a long Opus call; kept low for the input-token rate limit). */
+  concurrency: 2,
 } as const;
 
 /** Gap Synthesizer settings (spec §5.2: Opus, gap clusters with status vs. the user's gaps). */

@@ -36,12 +36,20 @@ const DONE_LABEL: Record<RunSnapshot["kind"], string> = {
   ideas: "Your new ideas are ready",
 };
 
-/** Upper-bound estimate line under the Run button. */
-function EstimateLine({ estimate }: { estimate: RunEstimate | null }) {
+/**
+ * Estimate line under the Run button: the upper bound, and (once runs have finished) what a run
+ * usually costs, from `typicalRatio` = actual ÷ estimate of the last runs.
+ */
+function EstimateLine({ estimate, typicalRatio }: { estimate: RunEstimate | null; typicalRatio: number | null }) {
   if (!estimate) return null;
   return (
     <p className="text-sm text-mute">
-      Claude: up to <strong className="text-ink">${estimate.claudeUsd.toFixed(2)}</strong> · {plural(estimate.queries, "search query", "search queries")} on
+      Claude: {typicalRatio !== null && (
+        <>
+          usually about <strong className="text-ink">${(estimate.claudeUsd * typicalRatio).toFixed(2)}</strong> (from your last runs),{" "}
+        </>
+      )}
+      up to <strong className="text-ink">${estimate.claudeUsd.toFixed(2)}</strong> · {plural(estimate.queries, "search query", "search queries")} on
       OpenAlex (~${estimate.openAlexUsd.toFixed(3)} of its free daily $1)
     </p>
   );
@@ -163,7 +171,7 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
 
 /** The Home run form (theme, years, N, focus, estimate, Run) and, once started, its progress. */
 export function RunPanel({
-  choices, years, defaultFrom, nOptions, defaultN, active, pollMs,
+  choices, years, defaultFrom, nOptions, defaultN, active, pollMs, typicalRatio = null,
 }: {
   choices: ThemeChoice[];
   years: number[];
@@ -172,6 +180,8 @@ export function RunPanel({
   defaultN: number;
   active: RunSnapshot | null;
   pollMs: number;
+  /** Actual ÷ estimate of the last finished runs (null before the first). */
+  typicalRatio?: number | null;
 }) {
   const [state, action, pending] = useActionState<StartRunResult | null, FormData>(startRunAction, null);
   const firstOk = choices.find((c) => !c.unavailable)?.value ?? choices[0]?.value;
@@ -236,7 +246,7 @@ export function RunPanel({
           <button className={BTN} disabled={pending || Boolean(running) || !choice || Boolean(choice.unavailable)}>
             {pending ? "Starting…" : "Run"}
           </button>
-          {choice?.unavailable ? <p className="text-sm text-warn">{choice.unavailable}</p> : <EstimateLine estimate={choice?.estimate ?? null} />}
+          {choice?.unavailable ? <p className="text-sm text-warn">{choice.unavailable}</p> : <EstimateLine estimate={choice?.estimate ?? null} typicalRatio={typicalRatio} />}
         </div>
         {running && <p className="mt-2 text-sm text-mute">A run is in progress below.</p>}
         {state && !state.ok && <p className="mt-3 text-sm text-bad" role="status">{state.message}</p>}

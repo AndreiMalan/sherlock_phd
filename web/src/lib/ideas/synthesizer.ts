@@ -1,9 +1,22 @@
+import { createHash } from "node:crypto";
 import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
 import { SYNTHESIZER } from "@/lib/config/run";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { findQuote, MIN_QUOTE_CHARS, normalizeForMatch } from "@/lib/reader/verify";
 import { xml, type PaperRef } from "./context";
 import { SynthesizerOutputSchema, type GapCluster, type SynthesizerOutput } from "./gap-schema";
+
+/**
+ * Key of everything the Synthesizer's answer depends on: model, system prompt (profile and own
+ * gaps), user prompt (the papers' analyses) and the texts quotes are checked against. Two runs with
+ * the same key would pay Claude for the same gaps.
+ */
+export function synthesisInputKey(profile: ThemeProfile, list: PaperRef[], texts: Map<number, PaperText>): string {
+  const h = createHash("sha256");
+  h.update(JSON.stringify([SYNTHESIZER.model, buildSynthesizerSystem(profile), buildSynthesizerUser(list, profile)]));
+  for (const id of [...texts.keys()].sort((a, b) => a - b)) h.update(JSON.stringify(texts.get(id)));
+  return h.digest("hex");
+}
 
 /** Neutral ref for the i-th own gap ("G1", …), as in the Reader's prompt. */
 export const ownGapRef = (i: number) => `G${i + 1}`;

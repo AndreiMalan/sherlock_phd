@@ -160,10 +160,11 @@ export async function generateIdeas(
   const asked = IDEA_LEVELS.filter((l) => (counts[l.code] ?? 0) > 0).map((l) => `${counts[l.code]} ${l.label.toLowerCase()} (effort "${l.code}")`);
   const maxTokens = opts.maxTokens ?? IDEATOR.maxTokens;
   const titles = (opts.avoidTitles ?? []).slice(-IDEATOR.maxAvoidTitles); // the newest ones
-  const avoid = titles.length ? `\n\nThese ideas exist already; propose different ones:\n${titles.map((t) => `- ${xml(t)}`).join("\n")}` : "";
-  const user = `${contextBlock(ctx)}${avoid}\n\nPropose exactly ${asked.join(", ")} distinct article ideas, strongest first within each level.`;
+  const avoid = titles.length ? `\n\nThese ideas were proposed already (in this or earlier runs); do not repeat them or propose near-duplicates. Ideas in the same direction as the liked ones are welcome:\n${titles.map((t) => `- ${xml(t)}`).join("\n")}` : "";
+  const ctxText = contextBlock(ctx); // shared word for word by every idea call of the theme: cached
+  const user = `${ctxText}${avoid}\n\nPropose exactly ${asked.join(", ")} distinct article ideas, strongest first within each level.`;
   const out = await runner.run({
-    agent: IDEATOR.agent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
+    cacheUserPrefix: ctxText.length, agent: IDEATOR.agent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
     schema: IdeaGeneratorOutputSchema, maxTokens, effort: IDEATOR.effort, runId: opts.runId,
     estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, maxTokens),
   });
@@ -174,10 +175,11 @@ export async function generateIdeas(
 export async function reviseIdeas(runner: AgentRunner, ctx: IdeationContext, list: StoredIdea[], opts: { runId?: string } = {}): Promise<ReviserOutput> {
   const system = buildIdeatorSystem(ctx);
   const items = list.map((i) => `${ideaBlock(i)}\n${historyBlock(i)}`).join("\n");
-  const user = `${contextBlock(ctx)}\n\n<ideas_to_revise>\n${items}\n</ideas_to_revise>\n\nFor each idea, answer every attack of its last round (one rebuttal each, in order: how the revised idea answers it, or why the attack does not hold) and give the full revised idea. Keep what was not attacked.`;
+  const ctxText = contextBlock(ctx); // shared word for word by every idea call of the theme: cached
+  const user = `${ctxText}\n\n<ideas_to_revise>\n${items}\n</ideas_to_revise>\n\nFor each idea, answer every attack of its last round (one rebuttal each, in order: how the revised idea answers it, or why the attack does not hold) and give the full revised idea. Keep what was not attacked.`;
   const maxTokens = outputCap(list.length, IDEATOR);
   return runner.run({
-    agent: IDEATOR.reviseAgent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
+    cacheUserPrefix: ctxText.length, agent: IDEATOR.reviseAgent, model: IDEATOR.model, system, cacheSystem: true, stream: true, user,
     schema: ReviserOutputSchema, maxTokens, effort: IDEATOR.effort, runId: opts.runId,
     estimateUsd: estimateCallUsd(IDEATOR.model, system.length + user.length, maxTokens),
   });
@@ -212,10 +214,11 @@ ${profileBlock(ctx.profile)}`;
 export async function reviewIdeas(runner: AgentRunner, ctx: IdeationContext, list: StoredIdea[], opts: { runId?: string } = {}): Promise<ContrarianOutput> {
   const system = buildContrarianSystem(ctx);
   const items = list.map((i) => `${ideaBlock(i)}\n${historyBlock(i)}`).join("\n");
-  const user = `${contextBlock(ctx)}\n\n<ideas>\n${items}\n</ideas>\n\nReview every idea (refs ${list.map(ideaRef).join(", ")}).`;
+  const ctxText = contextBlock(ctx); // shared word for word by every idea call of the theme: cached
+  const user = `${ctxText}\n\n<ideas>\n${items}\n</ideas>\n\nReview every idea (refs ${list.map(ideaRef).join(", ")}).`;
   const maxTokens = outputCap(list.length, CONTRARIAN);
   return runner.run({
-    agent: CONTRARIAN.agent, model: CONTRARIAN.model, system, cacheSystem: true, stream: true, user,
+    cacheUserPrefix: ctxText.length, agent: CONTRARIAN.agent, model: CONTRARIAN.model, system, cacheSystem: true, stream: true, user,
     schema: ContrarianOutputSchema, maxTokens, effort: CONTRARIAN.effort, runId: opts.runId,
     estimateUsd: estimateCallUsd(CONTRARIAN.model, system.length + user.length, maxTokens),
   });

@@ -12,6 +12,7 @@ import type { ThemeProfile } from "@/lib/profile/schema";
 import { getProfile } from "@/lib/profile/store";
 import { readPaper } from "@/lib/reader/reader";
 import { analysisInfo, needsReading, saveAnalysis } from "@/lib/reader/store";
+import { chunks, settleAll } from "./parallel";
 import type { FoundPaper } from "./types";
 
 /** How full text is obtained (set from the environment; tests pass fakes). */
@@ -86,16 +87,23 @@ export async function stepRead(db: Db, run: { id: string; topN: number; profiles
   const info = await analysisInfo(db, top.map((p) => p.paperId));
   let analysed = 0;
   let readFailed = 0;
-  for (const [i, p] of top.entries()) {
-    await checkpoint({ done: i, total: top.length });
-    const ft = await getFulltext(db, p.paperId);
-    if (!needsReading(info.get(p.paperId), ft?.sha256 ?? null)) continue;
-    const outcome = await readOne(db, runner, profiles.get(p.theme as ThemeId)!, p.paperId, p.data as FoundPaper, ft, run.id);
-    if (outcome === "ok") analysed++;
-    else {
-      readFailed++;
-      await setNote(db, run.id, p.paperId, outcome);
-    }
+  let seen = 0;
+  // READER.concurrency papers at a time; each one is stored as soon as it is read.
+  for (const group of chunks(top, READER.concurrency)) {
+    await checkpoint({ done: seen, total: top.length });
+    seen += group.length;
+    await settleAll(
+      group.map((p) => async () => {
+        const ft = await getFulltext(db, p.paperId);
+        if (!needsReading(info.get(p.paperId), ft?.sha256 ?? null)) return;
+        const outcome = await readOne(db, runner, profiles.get(p.theme as ThemeId)!, p.paperId, p.data as FoundPaper, ft, run.id);
+        if (outcome === "ok") analysed++;
+        else {
+          readFailed++;
+          await setNote(db, run.id, p.paperId, outcome);
+        }
+      }),
+    );
   }
   return { analysed, readFailed };
 }

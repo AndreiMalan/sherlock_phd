@@ -18,6 +18,7 @@ import { getKeyStatuses, requiredKeysReady } from "@/lib/settings/key-status";
 import { BudgetMeter } from "@/components/budget-meter";
 import { DigestButton } from "@/components/radar-buttons";
 import { RunPanel, type ThemeChoice } from "@/components/run-panel";
+import { spendRatio } from "@/lib/guide/costs";
 
 const CARD = "rounded-[22px] border border-line bg-card";
 
@@ -80,6 +81,7 @@ async function Runs() {
       defaultN={RUN_DEFAULTS.papersPerRun}
       active={active}
       pollMs={UI_DEFAULTS.pollMs}
+      typicalRatio={await spendRatio(db, "run", UI_DEFAULTS.typicalFromRuns)}
     />
   );
 }

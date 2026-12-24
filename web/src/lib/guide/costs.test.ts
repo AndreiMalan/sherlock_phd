@@ -3,7 +3,7 @@ import { createDb, type Db } from "@/lib/db/client";
 import { runs, usageEvents } from "@/lib/db/schema";
 import { saveBaseProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
-import { averageCallUsd, averageRunUsd, guideCosts } from "./costs";
+import { averageCallUsd, averageRunUsd, guideCosts, spendRatio } from "./costs";
 
 const profile: ThemeProfile = {
   theme: "urbanism", summary: "Street view and housing.",
@@ -12,8 +12,8 @@ const profile: ThemeProfile = {
 };
 
 /** Insert a finished run of `kind` on `themes`. */
-async function doneRun(db: Db, id: string, kind = "run", themes = ["urbanism"]) {
-  await db.insert(runs).values({ id, themes, fromYear: 2020, toYear: 2026, topN: 5, kind, status: "done", step: "done", stats: {}, profiles: {}, estimateUsd: 0 });
+async function doneRun(db: Db, id: string, kind = "run", themes = ["urbanism"], estimateUsd = 0, createdAt = new Date()) {
+  await db.insert(runs).values({ id, themes, fromYear: 2020, toYear: 2026, topN: 5, kind, status: "done", step: "done", stats: {}, profiles: {}, estimateUsd, createdAt });
 }
 
 /** Insert one usage row. */
@@ -67,5 +67,21 @@ describe("guide costs", () => {
     expect(c.radar.typicalUsd).toBeCloseTo(0.08);
     // r1: 0.5 over 1 theme; r2: 1.2 over 2 themes → mean of 0.5 and 0.6
     expect(c.gapsAndIdeas.typicalUsd).toBeCloseTo(0.55);
+  });
+
+  it("gives the actual ÷ estimate ratio of the last finished runs of a kind", async () => {
+    expect(await spendRatio(db, "run", 5)).toBeNull();
+    await doneRun(db, "old", "run", ["urbanism"], 10, new Date("2026-01-01"));
+    await spend(db, "old", "reader", 9); // outside the last 2
+    await doneRun(db, "a", "run", ["urbanism"], 8, new Date("2026-06-01"));
+    await spend(db, "a", "reader", 2);
+    await spend(db, "a", "contrarian", 1);
+    await doneRun(db, "b", "run", ["urbanism"], 2, new Date("2026-07-01")); // nothing spent (all reused)
+    await doneRun(db, "d", "digest", ["urbanism"], 1);
+    await spend(db, "d", "reader", 1);
+    expect(await spendRatio(db, "run", 2)).toBeCloseTo(3 / 10);
+    expect(await spendRatio(db, "digest", 5)).toBe(1);
+    await spend(db, "b", "reader", 50); // never above the upper bound
+    expect(await spendRatio(db, "run", 2)).toBe(1);
   });
 });

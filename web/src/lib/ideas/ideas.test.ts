@@ -12,7 +12,7 @@ import { advanceRun, createIdeasRun, createRun, latestRunWithGaps, nextStep, Run
 import { getRun, recentRuns, SEARCH_KINDS } from "@/lib/run/store";
 import { runScopeLabel } from "@/lib/run/scope-label";
 import type { Candidate, Source } from "@/lib/sources/types";
-import { paperLabel, type PaperRef } from "./context";
+import { paperLabel, xml as xmlText, type PaperRef } from "./context";
 import type { SynthesizerOutput } from "./gap-schema";
 import type { IdeaDraft } from "./idea-schema";
 import { toCard, type IdeationContext } from "./ideator";
@@ -251,6 +251,47 @@ describe("synthesize and ideate steps", () => {
   });
 });
 
+describe("a second run on the same theme", () => {
+  /** Run a full search run with a runner that records each call's agent and prompt. */
+  async function runOnce() {
+    const log: { agent: string; user: string }[] = [];
+    const base = runner();
+    const r: AgentRunner = { mode: "live", async run<T>(call: StructuredCall<T>) { log.push({ agent: call.agent, user: call.user }); return base.run(call); } };
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    return { id, log };
+  }
+
+  it("copies the gaps when the papers, analyses and profile are unchanged, and avoids the earlier ideas", async () => {
+    const first = await runOnce();
+    expect(first.log.filter((c) => c.agent === "gap-synthesizer")).toHaveLength(1);
+    const firstTitles = (await ideasFor(db, first.id, "urbanism")).map((i) => i.data.draft.title);
+
+    const second = await runOnce();
+    // No screening, reading or gap synthesis paid again; only the ideas.
+    expect(second.log.map((c) => c.agent).filter((a) => !["idea-generator", "contrarian", "idea-reviser"].includes(a))).toEqual([]);
+    const stats = (await getRun(db, second.id))!.stats;
+    expect(stats).toMatchObject({ gapsReused: ["urbanism"], gapClusters: 2 });
+    expect(stats.gapKeys!.urbanism).toBe((await getRun(db, first.id))!.stats.gapKeys!.urbanism);
+    const [g1, g2] = [await gapsFor(db, first.id, "urbanism"), await gapsFor(db, second.id, "urbanism")];
+    expect(g2.map((g) => g.cluster)).toEqual(g1.map((g) => g.cluster));
+    expect(g2.map((g) => g.id)).not.toEqual(g1.map((g) => g.id)); // the run's own copies, linked to its ideas
+    expect((await ideasFor(db, second.id, "urbanism"))[0].data.card.gaps[0].gapId).toBe(g2[0].id);
+
+    const gen = second.log.find((c) => c.agent === "idea-generator")!;
+    expect(gen.user).toContain("These ideas were proposed already (in this or earlier runs)");
+    for (const t of firstTitles) expect(gen.user).toContain(xmlText(t));
+  });
+
+  it("synthesises again when the profile changed", async () => {
+    await runOnce();
+    await saveBaseProfile(db, { ...profile, ownGaps: [...profile.ownGaps, { title: "Night imagery", description: "No night images.", source: "D1" }] }, "fixture");
+    const second = await runOnce();
+    expect(second.log.filter((c) => c.agent === "gap-synthesizer")).toHaveLength(1);
+    expect((await getRun(db, second.id))!.stats.gapsReused).toEqual([]);
+  });
+});
+
 describe("Generate more ideas (an ideas run on an earlier run's gaps)", () => {
   /** Like runner(), also recording each call's billed run id and prompt. */
   function recording(failOn?: { agent: string; nth: number }) {
@@ -289,7 +330,7 @@ describe("Generate more ideas (an ideas run on an earlier run's gaps)", () => {
     expect(r.log.map((c) => c.agent)).toEqual(["idea-generator", "contrarian"]);
     expect(r.log.every((c) => c.runId === id)).toBe(true); // billed to the ideas run (its own cap)
     expect(r.log[0].user).toMatch(/Propose exactly 3 easy \(effort "S"\) distinct article ideas/);
-    expect(r.log[0].user).toContain("These ideas exist already");
+    expect(r.log[0].user).toContain("These ideas were proposed already");
     expect(r.log[0].user).toContain(before[0].data.draft.title);
 
     const after = await ideasFor(db, sourceId, "urbanism");

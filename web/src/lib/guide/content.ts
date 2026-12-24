@@ -88,6 +88,7 @@ export const GUIDE_TASKS: GuideTask[] = [
       "Every idea also gets a Contrarian review: the strongest objection a reviewer could raise.",
       "Each run aims for 2 Easy (≈ 1–3 months, workshops and smaller conferences), 2 Medium (≈ 4–6 months) and 1 Hard (≈ 7–12 months, Q1 journals) idea that survive. If a level ends short, Sherlock writes replacements once.",
       "Filter the Ideas tab by All levels / Easy / Medium / Hard.",
+      "A new run on a theme avoids the ideas earlier runs proposed. If its top papers have not changed, it reuses the earlier gaps instead of paying for them again.",
       "Want more? On the Ideas tab, Generate more ideas: choose how many (1–5) and the level. Sherlock writes them from the gaps of your latest run, with no new search or reading, and the Contrarian reviews them like the others. The cost is shown before you press.",
       "Press ☆ Save idea to keep one; open it for the extended pitch and Draft outline (LaTeX).",
       "More ideas like this / Fewer ideas like this steer the next runs.",

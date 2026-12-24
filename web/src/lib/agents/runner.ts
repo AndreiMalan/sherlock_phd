@@ -24,6 +24,12 @@ export type StructuredCall<T> = {
   /** Stream the response (required for long inputs/outputs and above the non-streaming token limit). */
   stream?: boolean;
   user: string;
+  /**
+   * Length of the start of `user` that several calls share word for word (e.g. the papers and gaps
+   * every idea call sees): it is cached as a second prompt-cache breakpoint, so later calls read
+   * it at a tenth of the input price instead of paying for it again. Requires `cacheSystem`.
+   */
+  cacheUserPrefix?: number;
   /** Output schema: the response is validated against it. */
   schema: z.ZodType<T>;
   maxTokens: number;
@@ -110,7 +116,7 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
           system: call.cacheSystem
             ? [{ type: "text" as const, text: call.system, cache_control: { type: "ephemeral" as const } }]
             : call.system,
-          messages: [{ role: "user" as const, content: call.user }],
+          messages: [{ role: "user" as const, content: userContent(call) }],
           output_config: { effort: call.effort, format: jsonSchemaFormat(call.schema) },
           ...fallback,
         };
@@ -144,6 +150,19 @@ export function createClaudeRunner(db: Db, client: MessagesClient): AgentRunner 
       }
     },
   };
+}
+
+/**
+ * The user message: plain text, or (with `cacheUserPrefix` and `cacheSystem`) the shared prefix
+ * as a cached block followed by the rest.
+ */
+export function userContent(call: Pick<StructuredCall<unknown>, "user" | "cacheUserPrefix" | "cacheSystem">): string | Anthropic.Beta.Messages.BetaTextBlockParam[] {
+  const n = call.cacheUserPrefix ?? 0;
+  if (!call.cacheSystem || n <= 0 || n >= call.user.length) return call.user;
+  return [
+    { type: "text", text: call.user.slice(0, n), cache_control: { type: "ephemeral" } },
+    { type: "text", text: call.user.slice(n) },
+  ];
 }
 
 /** A runner that replays `<dir>/<agent>.json`, validated against the call's schema. No network, no cost. */

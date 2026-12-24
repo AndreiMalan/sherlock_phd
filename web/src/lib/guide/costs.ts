@@ -1,4 +1,4 @@
-import { and, avg, eq, inArray, sql } from "drizzle-orm";
+import { and, avg, desc, eq, inArray, sql } from "drizzle-orm";
 import { budgetSummary } from "@/lib/budget/budget";
 import { RADAR } from "@/lib/config/radar";
 import { RUN_DEFAULTS } from "@/lib/config/models";
@@ -47,6 +47,32 @@ export async function averageRunUsd(db: Db, kind: "run" | "digest"): Promise<num
     .as("per_run");
   const [row] = await db.select({ mean: avg(perRun.total) }).from(perRun);
   return row?.mean == null ? null : Number(row.mean);
+}
+
+/**
+ * Actual spend ÷ upper-bound estimate over the last `limit` finished runs of `kind` (capped at 1),
+ * or null before the first. Multiplied with a new estimate it gives what a run usually costs,
+ * including what earlier runs let it reuse (screening, reading, gaps).
+ */
+export async function spendRatio(db: Db, kind: "run" | "digest" | "ideas", limit: number): Promise<number | null> {
+  const last = db
+    .select({ id: runs.id, estimate: runs.estimateUsd })
+    .from(runs)
+    .where(and(eq(runs.status, "done"), eq(runs.kind, kind), sql`${runs.estimateUsd} > 0`))
+    .orderBy(desc(runs.createdAt))
+    .limit(limit)
+    .as("last");
+  const spent = db
+    .select({ runId: usageEvents.runId, usd: sql<number>`sum(${usageEvents.costUsd})`.as("usd") })
+    .from(usageEvents)
+    .groupBy(usageEvents.runId)
+    .as("spent");
+  const [row] = await db
+    .select({ estimate: sql<number>`sum(${last.estimate})`, actual: sql<number>`coalesce(sum(${spent.usd}), 0)`, n: sql<number>`count(*)::int` })
+    .from(last)
+    .leftJoin(spent, eq(spent.runId, last.id));
+  if (!row?.n || !Number(row.estimate)) return null;
+  return Math.min(1, Number(row.actual) / Number(row.estimate));
 }
 
 /** Average cost of one call by these agents, or null when none has run yet. */

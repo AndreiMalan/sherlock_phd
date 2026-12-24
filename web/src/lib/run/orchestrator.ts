@@ -24,6 +24,7 @@ import { enrichWithJournals } from "./enrich";
 import { prefilter, type SetAsideReason } from "./prefilter";
 import { cachedRatings, screenContextKey, screenInputKey, storeRatings } from "@/lib/screener/cache";
 import { stepFetch, stepRead, type FulltextDeps, type ReadingStats } from "./reading-steps";
+import { chunks, settleAll } from "./parallel";
 import { planQueries } from "./queries";
 import { citationsPerYear, percentiles, scorePaper } from "./scoring";
 import type { FoundPaper } from "./types";
@@ -601,32 +602,42 @@ async function stepScreen(db: Db, run: RunRow, deps: RunDeps, checkpoint: Checkp
   const contextKeys = new Map([...profiles].map(([theme, p]) => [theme, screenContextKey(p, examples.get(theme)!)]));
   const reused = await reuseRatings(db, run.id, contextKeys);
   if (reused) await mergeStats(db, run.id, { screenReused: ((run.stats as RunStats).screenReused ?? 0) + reused });
+  let wave = 1; // the first batch alone writes the prompt cache; later waves run `concurrency` batches at once
   for (;;) {
     const [{ done }] = await db.select({ done: sql<number>`count(*)::int` }).from(runPapers).where(and(candidates, eq(runPapers.screened, true)));
     await checkpoint({ done, total });
-    // Next batch: unrated papers of one theme, best keyword score first.
+    // Next papers: unrated ones of one theme, best keyword score first, split into batches.
     const [first] = await db.select({ theme: runPapers.theme }).from(runPapers).where(and(candidates, eq(runPapers.screened, false))).orderBy(desc(runPapers.keywordScore), asc(runPapers.paperId)).limit(1);
     if (!first) break;
-    const batch = await db
+    const next = await db
       .select({ paperId: runPapers.paperId, data: papers.data })
       .from(runPapers)
       .innerJoin(papers, eq(papers.id, runPapers.paperId))
       .where(and(candidates, eq(runPapers.screened, false), eq(runPapers.theme, first.theme)))
       .orderBy(desc(runPapers.keywordScore), asc(runPapers.paperId))
-      .limit(SCREENER.batchSize);
+      .limit(SCREENER.batchSize * wave);
     const theme = first.theme as ThemeId;
-    const inputs = batch.map((b) => b.data as FoundPaper);
-    const results = await screenPapers(deps.runner, profiles.get(theme)!, examples.get(theme)!, inputs, { runId: run.id });
-    await storeRatings(db, contextKeys.get(theme)!, batch.map((b, i) => ({ paperId: b.paperId, inputKey: screenInputKey(inputs[i]), ...results[i] })));
-    await db.transaction(async (tx) => {
-      for (let i = 0; i < batch.length; i++) {
-        await tx
-          .update(runPapers)
-          .set({ screened: true, relevance: results[i].relevance, reason: results[i].reason })
-          .where(and(eq(runPapers.runId, run.id), eq(runPapers.paperId, batch[i].paperId)));
-      }
-    });
+    await settleAll(chunks(next, SCREENER.batchSize).map((batch) => () => screenBatch(db, run.id, deps, theme, batch, profiles.get(theme)!, examples.get(theme)!, contextKeys.get(theme)!)));
+    wave = SCREENER.concurrency;
   }
+}
+
+/** Screen one batch and store its ratings (in the cache and on the run). */
+async function screenBatch(
+  db: Db, runId: string, deps: RunDeps, theme: ThemeId, batch: { paperId: number; data: unknown }[],
+  profile: ThemeProfile, examples: ScreenExamples, contextKey: string,
+): Promise<void> {
+  const inputs = batch.map((b) => b.data as FoundPaper);
+  const results = await screenPapers(deps.runner, profile, examples, inputs, { runId });
+  await storeRatings(db, contextKey, batch.map((b, i) => ({ paperId: b.paperId, inputKey: screenInputKey(inputs[i]), ...results[i] })));
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < batch.length; i++) {
+      await tx
+        .update(runPapers)
+        .set({ screened: true, relevance: results[i].relevance, reason: results[i].reason })
+        .where(and(eq(runPapers.runId, runId), eq(runPapers.paperId, batch[i].paperId)));
+    }
+  });
 }
 
 /**

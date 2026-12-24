@@ -3,14 +3,16 @@ import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
 import { CONTRARIAN, IDEA_LEVELS, IDEATOR, SYNTHESIZER } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
+import { gaps, runs } from "@/lib/db/schema";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { getFulltext } from "@/lib/fulltext/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { ideationPapers, synthesisPapers, venueJournals } from "./context";
 import type { ReviewRound } from "./idea-schema";
 import { generateIdeas, ideaRef, outputCap, reviewIdeas, reviseIdeas, toCard, type IdeationContext } from "./ideator";
 import { ideaScore } from "./score";
-import { gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, updateIdea, type StoredIdea } from "./store";
-import { synthesizeGaps, type PaperText } from "./synthesizer";
+import { gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, themeIdeaTitles, updateIdea, type StoredGap, type StoredIdea } from "./store";
+import { synthesisInputKey, synthesizeGaps, type PaperText } from "./synthesizer";
 
 /** Records progress and honours Stop (provided by the orchestrator). */
 type Checkpoint = (progress?: { done: number; total: number }) => Promise<void>;
@@ -23,7 +25,23 @@ export type IdeaStats = {
   gapClusters?: number; ideasSurvived?: number; ideasRejected?: number; themesWithoutPapers?: ThemeId[];
   /** Agent failures (truncated, refused or malformed answers), per theme: the run continues (spec §9). */
   ideaProblems?: string[];
+  /** Per theme, the key of the Synthesizer's input (see synthesisInputKey): lets a later run reuse the gaps. */
+  gapKeys?: Partial<Record<ThemeId, string>>;
+  /** Themes whose gaps were copied from an earlier run with the same input (no Claude call). */
+  gapsReused?: ThemeId[];
 };
+
+/** Gaps of the newest other search run whose Synthesizer input for `theme` had this key; [] if none. */
+async function gapsWithKey(db: Db, theme: ThemeId, key: string, exceptRunId: string): Promise<StoredGap[]> {
+  const [row] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .innerJoin(gaps, and(eq(gaps.runId, runs.id), eq(gaps.theme, theme)))
+    .where(and(eq(runs.kind, "run"), ne(runs.id, exceptRunId), sql`${runs.stats}->'gapKeys'->>${theme} = ${key}`))
+    .orderBy(desc(runs.createdAt))
+    .limit(1);
+  return row ? gapsFor(db, row.id, theme) : [];
+}
 
 /** Rough prompt sizes for the pre-run estimate (characters). */
 const ESTIMATE_CHARS = { system: 6_000, perPaper: 3_000, perIdea: 6_000 } as const;
@@ -65,29 +83,45 @@ async function paperTexts(db: Db, list: { paperId: number; abstract: string | nu
 
 /**
  * Step 8: the Gap Synthesizer clusters each theme's gaps. A theme already synthesised for this run
- * (after a resume) is skipped; a theme with no analysed paper is skipped and reported.
+ * (after a resume) is skipped; a theme with no analysed paper is skipped and reported. When an
+ * earlier run synthesised exactly the same input (same papers, analyses, texts and profile: the
+ * same `synthesisInputKey`), its gaps are copied instead of paying Claude for the same answer.
  */
 export async function stepSynthesize(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint): Promise<IdeaStats> {
   const profiles = profilesOf(run);
-  const stats: IdeaStats = { gapClusters: 0, themesWithoutPapers: [] };
+  const stats: IdeaStats = { gapClusters: 0, themesWithoutPapers: [], gapKeys: {}, gapsReused: [] };
   for (const [i, profile] of profiles.entries()) {
     await checkpoint({ done: i, total: profiles.length });
-    const done = await gapsFor(db, run.id, profile.theme);
-    if (done.length) {
-      stats.gapClusters! += done.length;
+    const theme = profile.theme;
+    const list = await synthesisPapers(db, run, theme);
+    const done = await gapsFor(db, run.id, theme);
+    if (!list.length && !done.length) {
+      stats.themesWithoutPapers!.push(theme);
       continue;
     }
-    const list = await synthesisPapers(db, run, profile.theme);
-    if (!list.length) {
-      stats.themesWithoutPapers!.push(profile.theme);
+    const texts = await paperTexts(db, list);
+    const key = synthesisInputKey(profile, list, texts);
+    if (done.length) {
+      stats.gapClusters! += done.length;
+      stats.gapKeys![theme] = key;
+      continue;
+    }
+    // Same papers, analyses, texts and profile as an earlier run: its gaps are what Claude would find again.
+    const prior = await gapsWithKey(db, theme, key, run.id);
+    if (prior.length) {
+      stats.gapClusters! += (await saveGaps(db, run.id, theme, prior.map((g) => g.cluster))).length;
+      stats.gapKeys![theme] = key;
+      stats.gapsReused!.push(theme);
       continue;
     }
     try {
-      const clusters = await synthesizeGaps(runner, profile, list, await paperTexts(db, list), { runId: run.id });
-      stats.gapClusters! += (await saveGaps(db, run.id, profile.theme, clusters)).length;
+      const clusters = await synthesizeGaps(runner, profile, list, texts, { runId: run.id });
+      const saved = await saveGaps(db, run.id, theme, clusters);
+      stats.gapClusters! += saved.length;
+      if (saved.length) stats.gapKeys![theme] = key;
     } catch (e) {
       if (!(e instanceof AgentError)) throw e; // budget stops pause the run
-      stats.ideaProblems = [...(stats.ideaProblems ?? []), `${profile.theme}: gap synthesis failed (${e.message})`];
+      stats.ideaProblems = [...(stats.ideaProblems ?? []), `${theme}: gap synthesis failed (${e.message})`];
     }
   }
   return stats;
@@ -140,7 +174,8 @@ async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint
   let list = await ideasFor(db, run.id, profile.theme);
   if (!list.length) {
     await checkpoint();
-    const drafts = await generateIdeas(runner, ctx, opts);
+    // Ideas of earlier runs on this theme (survived or rejected) are listed so they are not proposed again.
+    const drafts = await generateIdeas(runner, ctx, { ...opts, avoidTitles: await themeIdeaTitles(db, profile.theme, IDEATOR.maxAvoidTitles) });
     list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: 0 })));
   }
   for (;;) {
@@ -151,7 +186,7 @@ async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint
     const want = missingPerLevel(list);
     if (!Object.keys(want).length || batches >= IDEATOR.maxTopUps) return;
     await checkpoint();
-    const drafts = await generateIdeas(runner, ctx, { ...opts, want, avoidTitles: list.map((i) => i.data.draft.title) });
+    const drafts = await generateIdeas(runner, ctx, { ...opts, want, avoidTitles: await themeIdeaTitles(db, profile.theme, IDEATOR.maxAvoidTitles) });
     if (!drafts.length) return;
     const first = Math.max(0, ...list.map((i) => i.position)) + 1;
     await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: batches + 1 })), first);
@@ -271,7 +306,7 @@ export async function stepMoreIdeas(db: Db, run: RunInfo & { request: unknown },
       const existing = await ideasFor(db, source.id, req.theme);
       const drafts = await generateIdeas(runner, ctx, {
         runId: run.id, want: { [req.effort]: req.count }, strict: true, maxTokens: moreIdeasMaxTokens(req.count),
-        avoidTitles: existing.map((i) => i.data.draft.title),
+        avoidTitles: await themeIdeaTitles(db, req.theme, IDEATOR.maxAvoidTitles),
       });
       if (!drafts.length) return { ...stats, ideaProblems: [`${req.theme}: no idea of this level came back; try again`] };
       const batch = Math.max(0, ...existing.map((i) => i.data.batch ?? 0)) + 1;

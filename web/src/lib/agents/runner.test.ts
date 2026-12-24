@@ -8,7 +8,7 @@ import { monthSpendUsd, runSpendUsd, saveBudgetSettings } from "@/lib/budget/bud
 import { loadEnv } from "@/lib/config/env";
 import { AgentError, BudgetExceededError } from "./errors";
 import {
-  createClaudeRunner, createFixtureRunner, estimateCallUsd, getRunner, type MessagesClient, type StructuredCall,
+  createClaudeRunner, createFixtureRunner, estimateCallUsd, getRunner, userContent, type MessagesClient, type StructuredCall,
 } from "./runner";
 
 const Out = z.object({ answer: z.string() });
@@ -107,6 +107,18 @@ describe("createClaudeRunner", () => {
     expect(p).not.toHaveProperty("fallbacks");
     expect(p).not.toHaveProperty("betas");
     expect(p.system).toEqual([{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }]);
+  });
+
+  it("caches a shared start of the user message as a second breakpoint", async () => {
+    const { client, calls } = fakeClient({});
+    await createClaudeRunner(db, client).run(call({ cacheSystem: true, user: "SHARED CONTEXT|ask", cacheUserPrefix: 15 }));
+    expect(calls[0].messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "SHARED CONTEXT|", cache_control: { type: "ephemeral" } }, { type: "text", text: "ask" }] },
+    ]);
+    // Plain text without the system cache, or when the prefix is empty or the whole message.
+    expect(userContent({ user: "abc", cacheUserPrefix: 2 })).toBe("abc");
+    expect(userContent({ user: "abc", cacheUserPrefix: 0, cacheSystem: true })).toBe("abc");
+    expect(userContent({ user: "abc", cacheUserPrefix: 3, cacheSystem: true })).toBe("abc");
   });
 
   it("does not call Claude when the budget would be exceeded", async () => {

@@ -71,7 +71,7 @@ describe("idea difficulty levels", () => {
     const r = recorder();
     expect(await generateIdeas(r, ctx)).toHaveLength(5);
     expect(r.users[0]).toMatch(/Propose exactly 2 easy \(effort "S"\), 2 medium \(effort "M"\), 1 hard \(effort "L"\) distinct article ideas/);
-    expect(r.users[0]).not.toMatch(/exist already/);
+    expect(r.users[0]).not.toMatch(/proposed already/);
     const top = await generateIdeas(r, ctx, { want: { L: 1 }, avoidTitles: ["Old <idea>"] });
     expect(top.map((i) => i.effort)).toEqual(["L"]);
     expect(r.users[1]).toMatch(/Propose exactly 1 hard \(effort "L"\) distinct/);

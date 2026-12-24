@@ -92,6 +92,20 @@ export async function listIdeas(db: Db, status: "survived" | "rejected", limit: 
   return rows.map((r) => ({ ...toIdea(r.idea), runDate: r.runDate }));
 }
 
+/**
+ * Titles of the theme's ideas from every run (survived, rejected or still in review), the newest
+ * `limit`, oldest first: listed for the Idea Generator so new ideas are not repeats.
+ */
+export async function themeIdeaTitles(db: Db, theme: ThemeId, limit: number): Promise<string[]> {
+  const rows = await db
+    .select({ title: sql<string>`${ideas.data}->'draft'->>'title'` })
+    .from(ideas)
+    .where(eq(ideas.theme, theme))
+    .orderBy(desc(ideas.createdAt), desc(ideas.id))
+    .limit(limit);
+  return rows.map((r) => r.title).reverse();
+}
+
 /** Set the user's 👍 / 👎 on an idea (0 clears it). */
 export async function setIdeaVote(db: Db, id: number, vote: Vote): Promise<void> {
   await db.update(ideas).set({ vote }).where(eq(ideas.id, id));
