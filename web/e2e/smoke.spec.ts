@@ -14,7 +14,7 @@ test("tabs navigate and settings render", async ({ page }) => {
   await page.getByRole("link", { name: "Ideas" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Ideas" })).toBeVisible();
   await page.getByRole("link", { name: "Radar" }).click();
-  await expect(page.getByText("Arrives in phase 6")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "AI Radar" })).toBeVisible();
 });
 
 test("budget form rejects a run cap above the monthly budget", async ({ page }) => {

@@ -24,6 +24,7 @@ const STEP_LABEL: Record<RunSnapshot["step"], string> = {
   read: "Reading the top papers",
   synthesize: "Finding gaps across the papers",
   ideate: "Writing ideas and reviewing them",
+  radar: "Checking the AI Radar feeds",
   done: "Done",
 };
 
@@ -74,7 +75,9 @@ export function RunProgress({ initial, pollMs }: { initial: RunSnapshot; pollMs:
           <p className="text-sm text-mute">
             {run.status === "done" ? "Finished" : run.status === "stopped" ? "Stopped" : run.status === "paused" ? "Paused" : run.stale ? "Interrupted" : "Running"}
           </p>
-          <h2 className="text-lg font-semibold">{run.status === "done" ? "Your ranked papers are ready" : STEP_LABEL[run.step]}</h2>
+          <h2 className="text-lg font-semibold">
+            {run.status !== "done" ? STEP_LABEL[run.step] : run.kind === "digest" ? "Your weekly digest is ready" : "Your ranked papers are ready"}
+          </h2>
         </div>
         <div className="flex gap-2">
           {live && (
@@ -112,6 +115,13 @@ export function RunProgress({ initial, pollMs }: { initial: RunSnapshot; pollMs:
           {s.failedQueries ? ` · ${plural(s.failedQueries, "search")} failed` : ""}
         </p>
       )}
+      {(s.radarAdded !== undefined || s.radarProblem) && (
+        <p className="mt-1 text-sm text-mute">
+          AI Radar: {s.radarProblem ? `not updated (${s.radarProblem})` : `${plural(s.radarAdded ?? 0, "new item")}`}
+          {s.radarWaiting ? ` · ${s.radarWaiting} more next time` : ""}
+          {s.radarFeedsDown?.length ? ` · unavailable: ${s.radarFeedsDown.join(", ")}` : ""}
+        </p>
+      )}
       {run.message && <p className="mt-3 text-sm text-warn" role="status">{run.message}</p>}
       {note && !run.message && <p className="mt-2 text-xs text-mute" role="status">{note}</p>}
     </section>
@@ -138,7 +148,7 @@ export function RunPanel({
   const startedId = state?.runId;
   // A placeholder until the first poll; memoized so the progress view isn't reset on every render.
   const started = useMemo<RunSnapshot | null>(
-    () => (startedId ? { id: startedId, status: "queued", step: "search", progress: { done: 0, total: 0 }, message: null, stats: {}, topN: defaultN, stale: false } : null),
+    () => (startedId ? { id: startedId, status: "queued", step: "search", progress: { done: 0, total: 0 }, message: null, stats: {}, topN: defaultN, kind: "run", stale: false } : null),
     [startedId, defaultN],
   );
   const shown = active && (!started || active.id === started.id) ? active : started;

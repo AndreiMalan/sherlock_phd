@@ -6,7 +6,7 @@ import { RUN_DEFAULTS } from "@/lib/config/models";
 import { loadEnv } from "@/lib/config/env";
 import { THEME_IDS } from "@/lib/config/themes";
 import { getDb } from "@/lib/db/client";
-import { createRun, requestStop, RunInputError } from "@/lib/run/orchestrator";
+import { createRun, digestInput, requestStop, RunInputError } from "@/lib/run/orchestrator";
 import { advanceInBackground, runDepsFromEnv } from "@/lib/run/worker";
 import type { ActionResult } from "./settings/actions";
 
@@ -41,6 +41,23 @@ export async function startRunAction(_prev: StartRunResult | null, formData: For
     return { ok: true, message: "Run started.", runId };
   } catch (e) {
     return { ok: false, message: e instanceof RunInputError || e instanceof Error ? e.message : "Could not start the run." };
+  }
+}
+
+/**
+ * Start the weekly "What's new" digest (Home's button, after showing its estimate; never
+ * automatic): every profiled theme, the last two years, top 5, only new papers, no ideas.
+ */
+export async function startDigestAction(): Promise<StartRunResult> {
+  try {
+    const db = await getDb();
+    const deps = runDepsFromEnv(db, loadEnv());
+    const runId = await createRun(db, await digestInput(db, new Date()), deps);
+    after(() => advanceInBackground(db, runId, deps));
+    // No revalidation: the digest button shows this run's progress itself (a second panel would duplicate it).
+    return { ok: true, message: "Checking what's new…", runId };
+  } catch (e) {
+    return { ok: false, message: e instanceof RunInputError || e instanceof Error ? e.message : "Could not start the digest." };
   }
 }
 

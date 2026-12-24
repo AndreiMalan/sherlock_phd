@@ -1,6 +1,7 @@
 import { getRunner } from "@/lib/agents/runner";
 import { resolveDataPath, type Env } from "@/lib/config/env";
 import type { Db } from "@/lib/db/client";
+import { feedLoaderFor } from "@/lib/radar/refresh";
 import { activeSources, type InactiveSource } from "@/lib/sources/registry";
 import { advanceRun, type RunDeps, type RunStatus } from "./orchestrator";
 import { readArrivedPdfs, type FulltextDeps } from "./reading-steps";
@@ -26,10 +27,10 @@ export function fulltextDepsFromEnv(env: Env): FulltextDeps {
   };
 }
 
-/** Real dependencies for a run: the configured Claude runner, search sources and full-text access. */
+/** Real dependencies for a run: the configured Claude runner, search sources, full-text access and Radar feeds. */
 export function runDepsFromEnv(db: Db, env: Env): RunDeps & { inactive: InactiveSource[] } {
   const { sources, inactive } = activeSources(env);
-  return { runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env) };
+  return { runner: getRunner(db, env), sources, inactive, fulltext: fulltextDepsFromEnv(env), radarFeeds: feedLoaderFor(env) };
 }
 
 /**

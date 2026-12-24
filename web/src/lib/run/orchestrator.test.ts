@@ -9,7 +9,7 @@ import { setVote } from "@/lib/feedback/store";
 import { saveBaseProfile } from "@/lib/profile/store";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import type { Candidate, Source, SourceId } from "@/lib/sources/types";
-import { advanceRun, createRun, estimateRun, requestStop, RunInputError, type RunInput } from "./orchestrator";
+import { advanceRun, createRun, digestInput, estimateRun, nextStep, publishedBefore, requestStop, RunInputError, type RunInput } from "./orchestrator";
 import { getRun, recentRuns, runPaperList } from "./store";
 
 const profile: ThemeProfile = {
@@ -132,7 +132,7 @@ describe("a full run", () => {
     expect(est.readUsd).toBeLessThan(4);
     expect(est.ideasUsd).toBeGreaterThan(0); // synthesis + ideas + up to 3 contrarian rounds
     expect(est.ideasUsd).toBeLessThan(4);
-    expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd + est.ideasUsd, 10);
+    expect(est.claudeUsd).toBeCloseTo(est.screenUsd + est.readUsd + est.ideasUsd + est.radarUsd, 10);
 
     const oa = source("openalex", corpus);
     const deps = { sources: [oa], inactive: [], now };
@@ -218,5 +218,69 @@ describe("feedback in the Screener prompt", () => {
     expect(system).toContain("A paper I loved");
     expect((await getRun(db, id))!.stats.unrated).toBe(2); // the answer rated nothing
     expect((await recentRuns(db, 5)).map((x) => x.id)).toEqual([id]);
+  });
+});
+
+describe("weekly digest runs", () => {
+  it("skips gaps and ideas, and only a digest does", () => {
+    expect(nextStep("read", "digest")).toBe("radar");
+    expect(nextStep("read", "run")).toBe("synthesize");
+    expect(nextStep("radar", "digest")).toBe("done");
+  });
+
+  it("compares publication dates, falling back to the year", () => {
+    const since = new Date("2026-06-15T00:00:00Z");
+    expect(publishedBefore({ publicationDate: "2026-06-14", year: 2026 }, since)).toBe(true);
+    expect(publishedBefore({ publicationDate: "2026-06-15", year: 2026 }, since)).toBe(false);
+    expect(publishedBefore({ publicationDate: null, year: 2026 }, since)).toBe(false);
+    expect(publishedBefore({ publicationDate: null, year: 2025 }, since)).toBe(true);
+    expect(publishedBefore({ publicationDate: null, year: null }, since)).toBe(false);
+  });
+
+  it("covers every profiled theme, the last two years and top 5; shows only new papers; costs no ideas", async () => {
+    const d = await digestInput(db, now());
+    expect(d).toEqual({ themes: ["urbanism"], fromYear: 2025, toYear: 2026, topN: 5, kind: "digest" });
+    expect((await estimateRun(db, d, 1)).ideasUsd).toBe(0);
+
+    // A normal run shows papers 20–24 (the top 5 by rating) first.
+    const oa = source("openalex", corpus);
+    const first = await createRun(db, { ...input, topN: 5 }, { sources: [oa], inactive: [], now });
+    expect(await advanceRun(db, first, { runner: runner(), sources: [oa], now })).toBe("done");
+    const shownBefore = (await runPaperList(db, first)).slice(0, 5).map((p) => p.paper.title);
+
+    // First digest: no date limit yet, but papers already shown are set aside.
+    const digest1 = await createRun(db, d, { sources: [oa], inactive: [], now });
+    const r = runner();
+    expect(await advanceRun(db, digest1, { runner: r, sources: [oa], now })).toBe("done");
+    const view = (await getRun(db, digest1))!;
+    expect(view.kind).toBe("digest");
+    expect(view.since).toBeNull();
+    expect(view.stats.setAside?.["shown in an earlier run"]).toBe(5);
+    expect(view.stats.gapClusters).toBeUndefined(); // no synthesis
+    const ranked = await runPaperList(db, digest1);
+    expect(ranked.some((p) => shownBefore.includes(p.paper.title))).toBe(false);
+
+    // The next digest only keeps papers published since the first one started.
+    const later = () => new Date("2027-01-02T12:00:00Z");
+    const fresh = () => [cand(200, { publicationDate: "2026-12-30", year: 2026 }), cand(201, { publicationDate: "2026-11-01", year: 2026 })];
+    const oa2 = source("openalex", fresh);
+    const digest2 = await createRun(db, await digestInput(db, later()), { sources: [oa2], inactive: [], now: later });
+    expect((await getRun(db, digest2))!.since).toEqual(now());
+    expect(await advanceRun(db, digest2, { runner: runner(), sources: [oa2], now: later })).toBe("done");
+    expect((await runPaperList(db, digest2)).map((p) => p.paper.doi)).toEqual(["10.1/200"]);
+    expect((await getRun(db, digest2))!.stats.setAside?.["published before the last digest"]).toBe(1);
+  });
+
+  it("refreshes the Radar as the last step and notes a Radar failure without pausing the run", async () => {
+    const oa = source("openalex", () => corpus().slice(0, 3));
+    const id = await createRun(db, { ...input, topN: 5 }, { sources: [oa], inactive: [], now });
+    const radarFeeds = async () => { throw new Error("feeds exploded"); };
+    expect(await advanceRun(db, id, { runner: runner(), sources: [oa], now, radarFeeds })).toBe("done");
+    expect((await getRun(db, id))!.stats.radarProblem).toBe("feeds exploded");
+
+    const id2 = await createRun(db, { ...input, topN: 5 }, { sources: [oa], inactive: [], now });
+    const empty = async () => ({ items: [], failed: ["Feed X"], empty: [] });
+    expect(await advanceRun(db, id2, { runner: runner(), sources: [oa], now, radarFeeds: empty })).toBe("done");
+    expect((await getRun(db, id2))!.stats).toMatchObject({ radarAdded: 0, radarFeedsDown: ["Feed X"] });
   });
 });

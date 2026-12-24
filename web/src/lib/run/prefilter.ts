@@ -4,7 +4,10 @@ import { sameTitle } from "@/lib/seeds/titles";
 import type { FoundPaper } from "./types";
 
 /** Why a paper was set aside before screening. */
-export type SetAsideReason = "retracted" | "suspected hijacked journal" | "preprint or other non-journal item" | "already in your collection";
+export type SetAsideReason =
+  | "retracted" | "suspected hijacked journal" | "preprint or other non-journal item" | "already in your collection"
+  // Digest runs only (weekly "What's new"):
+  | "published before the last digest" | "shown in an earlier run";
 
 /** Where a paper was published, for ranking: a journal, a conference, or neither (not ranked). */
 export type VenueKind = "journal" | "conference" | null;
@@ -34,7 +37,7 @@ export type PrefilterResult = {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A matcher for a term as a whole word or phrase, case-insensitive. */
-function termMatcher(term: string): RegExp {
+export function termMatcher(term: string): RegExp {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escape(term.trim().toLowerCase())}($|[^\\p{L}\\p{N}])`, "u");
 }
 

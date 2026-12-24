@@ -56,6 +56,16 @@ function delayFor(attempt: number, retryAfter: string | null, o: Required<Pick<F
  * Throws HttpError (without the query string) when attempts run out or on other 4xx.
  */
 export async function fetchJson<T>(url: string, opts: FetchOptions = {}): Promise<T> {
+  return (await (await fetchOk(url, opts)).json()) as T;
+}
+
+/** GET a text document (RSS, Atom, HTML) with the same timeout, retries and safe errors as {@link fetchJson}. */
+export async function fetchText(url: string, opts: FetchOptions = {}): Promise<string> {
+  return (await fetchOk(url, opts)).text();
+}
+
+/** GET with a timeout and retries; returns the OK response or throws HttpError without the query string. */
+async function fetchOk(url: string, opts: FetchOptions): Promise<Response> {
   const o = {
     timeoutMs: opts.timeoutMs ?? SOURCE_DEFAULTS.timeoutMs,
     retries: opts.retries ?? SOURCE_DEFAULTS.retries,
@@ -74,7 +84,7 @@ export async function fetchJson<T>(url: string, opts: FetchOptions = {}): Promis
       await sleep(delayFor(attempt, null, o));
       continue;
     }
-    if (res.ok) return (await res.json()) as T;
+    if (res.ok) return res;
     if (!retryable(res.status) || attempt >= o.retries) {
       let body = (await res.text().catch(() => "")).replace(/\s+/g, " ");
       for (const secret of opts.redact ?? []) if (secret) body = body.split(secret).join("•••");

@@ -1,0 +1,42 @@
+[
+  {
+    "url": "https://github.com/modelcontextprotocol/modelcontextprotocol/releases/tag/2026-11-25",
+    "title": "2026-11-25",
+    "snippet": "Specification release: adds long-running tasks and structured elicitation for tool servers.",
+    "source": "mcp-spec",
+    "kind": "spec",
+    "ageDays": 3
+  },
+  {
+    "url": "https://www.anthropic.com/research/effective-harnesses",
+    "title": "Effective harnesses for long-running agents",
+    "snippet": "How we keep AI agents on track across many context windows with progress files and tests.",
+    "source": "anthropic-engineering",
+    "kind": "lab",
+    "ageDays": null
+  },
+  {
+    "url": "http://arxiv.org/abs/2612.01234v1",
+    "title": "Critic agents in multi-agent systems for street view imagery labelling",
+    "snippet": "We study verifier agent and critic agent roles in LLM agents that label street view imagery.",
+    "source": "arxiv",
+    "kind": "preprint",
+    "ageDays": 5
+  },
+  {
+    "url": "https://openai.com/index/holiday-store/",
+    "title": "Our holiday merchandise store is open",
+    "snippet": "Hoodies and mugs for the season.",
+    "source": "openai",
+    "kind": "lab",
+    "ageDays": 1
+  },
+  {
+    "url": "https://deepmind.google/blog/old-agents-post/",
+    "title": "An older post about AI agents",
+    "snippet": "Published long before the Radar window.",
+    "source": "deepmind",
+    "kind": "lab",
+    "ageDays": 90
+  }
+]

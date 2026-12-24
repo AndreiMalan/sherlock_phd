@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "ref": "R1",
+      "relevance": 8,
+      "summary": "A new MCP specification release adds long-running tasks and structured elicitation. Tool servers can now report progress and ask the client for input.",
+      "whyItMatters": "Your orchestration pipeline relies on tools; tasks and elicitation change how agents wait for and query humans in the loop.",
+      "theme": "orchestration",
+      "gapRefs": [
+        "C1"
+      ]
+    },
+    {
+      "ref": "R2",
+      "relevance": 9,
+      "summary": "A preprint tests critic and verifier agents in a multi-agent pipeline that labels street view imagery. Critics reduce labelling errors at a modest cost.",
+      "whyItMatters": "It joins both of your themes: contrarian agents and street view imagery.",
+      "theme": "urbanism",
+      "gapRefs": [
+        "C1",
+        "C99"
+      ]
+    },
+    {
+      "ref": "R3",
+      "relevance": 7,
+      "summary": "Anthropic describes harness patterns for agents that run across many context windows. Progress files and tests keep long runs on track.",
+      "whyItMatters": "This is directly comparable to the step machine and resumable runs in your orchestration work.",
+      "theme": "orchestration",
+      "gapRefs": []
+    }
+  ]
+}
