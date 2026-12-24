@@ -33,7 +33,7 @@ describe("fetchJson", () => {
 
   it("does not retry other 4xx, and never shows the query string or the key", async () => {
     const { impl, urls } = fakeFetch(json({ error: `bad key ${KEY}` }, 403));
-    const err = await fetchJson(`https://api.openalex.org/works?api_key=${KEY}`, { fetchImpl: impl, redact: [KEY], ...noSleep }).catch((e: HttpError) => e);
+    const err = await fetchJson<never>(`https://api.openalex.org/works?api_key=${KEY}`, { fetchImpl: impl, redact: [KEY], ...noSleep }).catch((e: HttpError) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect(err.status).toBe(403);
     expect(urls).toHaveLength(1);
