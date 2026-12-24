@@ -46,3 +46,24 @@ Home: What's new card (digest run kind) · Radar tab · Refresh button (estimate
 
 ## Deviations
 (recorded during implementation)
+- No XML library: `fast-xml-parser`'s latest release was published the same day (too new to pin); a small RSS/Atom/HTML parser with tests on feed-shaped samples instead.
+- Prefilter terms = profile keyword terms **plus** each theme's baseline vocabulary (lab news rarely uses the profiles' narrow terms); specification releases skip the term check (their titles are version numbers).
+- Index pages (Anthropic) carry no dates: only the newest 6 links per page are kept, dated by first-seen, so older articles don't flood the first refresh.
+- arXiv query terms are taken in turn from each profile (the first profile's long list crowded out the other theme).
+- Items the agent skips are not stored, so they are retried next refresh (bounded by the per-refresh cap).
+- The first digest has no date limit (no previous digest); it still sets aside papers shown in an earlier run's top N.
+- A Radar failure other than the budget is noted in the run report (`radarProblem`) and the run still finishes.
+- Recency decays, so the Radar order is computed when listed, not stored.
+
+## Review
+9/10 APPROVED with minor notes. Correctness 2 (requirements 1–7 met; refs validated, items analysed once, digest rules tested), quality 2, edge cases 1.5 (`fetchText` has no body-size cap: acceptable for the fixed feed hosts; HTML index pages are fragile and are reported as "empty" when they change), integration 2 (run step, estimate, stats and run panel), documentation 1.5 (parser constants are local named constants rather than config).
+
+## QA
+PASS. 265 unit tests (Radar: parsers, feeds with failures, prefilter, ref validation, prompt has no URLs, score, fixture refresh twice with no second call, budget stop, window expiry; digest: step skipping, date rules, first and second digest, Radar failure doesn't pause a run); 9 e2e (Radar from the run, filter, gap link, Refresh "Nothing new."; Home digest with estimate and progress). Radar modules 92% lines. Build and lint clean. Live dry run on 2026-12-24: all 7 feeds parsed (none failed or empty), 30 new matching items, estimate ≤ $0.29.
+
+## Retro
+- Built: the AI Radar (7 public feeds plus set-aside preprints, analysed once per item by one batched Opus call, scored relevance/recency/authority, with gap links) and the weekly digest offered on Home with its estimate; runs default to top 5.
+- Went well: the free dry run against the live feeds before any paid call caught the arXiv term imbalance.
+- Rework: e2e locators (two estimates on Home, two status regions) and the digest's progress panel (Home only shows unfinished runs; a revalidation then showed it twice).
+- Decision: digest offered, never automatic (spec §8.1, small credit); Cron arrives with Vercel in Phase 7.
+- Pipeline suggestion: add a "free live dry run" step before every paid live check.

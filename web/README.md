@@ -79,6 +79,14 @@ From the terminal (stop `npm run dev` first): `npx tsx scripts/build-profiles.ts
 - Cost: about $1 per theme (live check: 4 gaps and 3 ideas, all revised once or twice, $0.83 plus synthesis). With reading, a 10-paper Both run is roughly $3–3.5; the estimate shown before a run is an upper bound.
 - CLI: `npx tsx --env-file=.env.local scripts/ideate.ts --theme=urbanism` runs gaps and ideas for one theme of the latest run.
 
+## AI Radar and weekly digest (Phase 6)
+- **Radar** tab: news from Anthropic (News and Engineering pages; there is no RSS), OpenAI, Google DeepMind, Microsoft Research, MCP specification releases and new arXiv preprints (cs.MA, cs.AI, cs.SE, matched to your profile terms), plus preprints your last run set aside. All public: no keys.
+- Only items from the last 30 days that match a profile term are analysed, each **once** (cached by URL), at most 30 per refresh, in one Opus call: a two-sentence summary, *why it matters for you*, the theme and links to your gaps. Score = relevance 50 + recency 30 + source 20 (specification 20, lab 18, preprint 10). Radar items never enter a run's top N.
+- **Refresh** on the Radar tab shows its upper-bound cost first (about $0.30 at most; nothing new costs nothing). Every run also checks the feeds as its last step; a failing feed is skipped and named.
+- **Home → What's new**: new top papers, Radar items and ideas since the last digest. When a week has passed, **Check what's new** (with its estimate) starts a digest: your themes, the last two years, top 5, only papers published since the last digest and not shown before; it reads them and checks the Radar, and skips gaps and ideas. It never starts on its own.
+- Runs now default to the **top 5** (10/15/20 still selectable).
+- CLI: `npx tsx --env-file=.env.local scripts/radar.ts` fetches the feeds and lists what a refresh would analyse (no cost); add `--live` to analyse them.
+
 ## Data locations
 
 | What | Where | In git? |
