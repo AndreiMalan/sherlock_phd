@@ -147,7 +147,7 @@ describe("stop, pause and resume", () => {
   it("stops between Screener batches and resumes without repeating searches or rated batches", async () => {
     const oa = source("openalex", corpus);
     const id = await createRun(db, input, { sources: [oa], inactive: [], now });
-    const r = runner((n) => { if (n === 1) void requestStop(db, id); });
+    const r = runner((n) => { if (n === 1) void requestStop(db, id, now()); });
     expect(await advanceRun(db, id, { runner: r, sources: [oa], now })).toBe("stopped");
     let run = (await getRun(db, id))!;
     expect(run).toMatchObject({ status: "stopped", step: "screen", progress: { done: 20, total: 26 } });

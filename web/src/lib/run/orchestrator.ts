@@ -209,9 +209,37 @@ export async function createRun(
   return id;
 }
 
-/** Ask a running run to stop at its next checkpoint (between queries or Screener batches). */
-export async function requestStop(db: Db, runId: string): Promise<void> {
+/** Message on a run the user stopped. */
+const STOPPED_MESSAGE = "Stopped. Resume to continue where it left off.";
+
+/**
+ * Ask a run to stop. A live worker stops at its next checkpoint (between queries or Screener
+ * batches); a run with no live worker (between slices, or its worker died, e.g. during a
+ * redeploy) is stopped at once, so a new run can start right away.
+ */
+export async function requestStop(db: Db, runId: string, now: Date = new Date()): Promise<void> {
   await db.update(runs).set({ stopRequested: true }).where(eq(runs.id, runId));
+  await settleStop(db, runId, now);
+}
+
+/**
+ * Finish a pending Stop when no worker will: a queued run, or a running one whose heartbeat is
+ * stale. Returns true if the run is now stopped. Called by Stop and by the progress poll.
+ */
+export async function settleStop(db: Db, runId: string, now: Date): Promise<boolean> {
+  const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
+  const done = await db
+    .update(runs)
+    .set({ status: "stopped", stopRequested: false, message: STOPPED_MESSAGE })
+    .where(
+      and(
+        eq(runs.id, runId),
+        eq(runs.stopRequested, true),
+        or(eq(runs.status, "queued"), and(eq(runs.status, "running"), or(isNull(runs.heartbeatAt), lt(runs.heartbeatAt, stale)))),
+      ),
+    )
+    .returning({ id: runs.id });
+  return done.length === 1;
 }
 
 /**
@@ -317,7 +345,7 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       return "queued";
     }
     if (e instanceof StopRequested) {
-      await db.update(runs).set({ status: "stopped", stopRequested: false, message: "Stopped. Resume to continue where it left off." }).where(eq(runs.id, runId));
+      await db.update(runs).set({ status: "stopped", stopRequested: false, message: STOPPED_MESSAGE }).where(eq(runs.id, runId));
       return "stopped";
     }
     const message =
@@ -563,7 +591,9 @@ async function stepRank(db: Db, run: RunRow, currentYear: number): Promise<void>
  * Does this run need a worker to continue it? A run between slices (queued after having started)
  * or one whose worker died. Online, the progress poll and the Cron push such runs on.
  */
-export function needsPush(run: { status: string; heartbeatAt: Date | null }, now: Date): boolean {
+export function needsPush(run: { status: string; heartbeatAt: Date | null; stopRequested?: boolean }, now: Date): boolean {
+  // A run the user asked to stop is never continued automatically (settleStop finishes the stop).
+  if (run.stopRequested) return false;
   if (run.status === "queued") return true;
   return run.status === "running" && (!run.heartbeatAt || now.getTime() - run.heartbeatAt.getTime() > RUN_LIMITS.heartbeatStaleMs);
 }
@@ -571,7 +601,7 @@ export function needsPush(run: { status: string; heartbeatAt: Date | null }, now
 /** The most recent run that needs a worker (see needsPush), or null. */
 export async function runToPush(db: Db, now: Date): Promise<string | null> {
   const rows = await db
-    .select({ id: runs.id, status: runs.status, heartbeatAt: runs.heartbeatAt })
+    .select({ id: runs.id, status: runs.status, heartbeatAt: runs.heartbeatAt, stopRequested: runs.stopRequested })
     .from(runs)
     .where(inArray(runs.status, ["queued", "running"]))
     .orderBy(desc(runs.createdAt))

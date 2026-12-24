@@ -29,6 +29,8 @@ export type RunView = {
   createdAt: Date;
   finishedAt: Date | null;
   heartbeatAt: Date | null;
+  /** The user pressed Stop and the run has not stopped yet. */
+  stopRequested: boolean;
 };
 
 /** JSON-safe run state for the progress view (polled by the browser). */
@@ -74,7 +76,7 @@ function toView(r: typeof runs.$inferSelect): RunView {
     kind: r.kind as RunKind, since: r.since,
     status: r.status as RunStatus, step: r.step as RunStep, progress: r.progress as RunView["progress"], message: r.message,
     stats: r.stats as RunStats, estimateUsd: r.estimateUsd, createdAt: r.createdAt, finishedAt: r.finishedAt,
-    heartbeatAt: r.heartbeatAt,
+    heartbeatAt: r.heartbeatAt, stopRequested: r.stopRequested,
   };
 }
 

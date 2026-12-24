@@ -144,3 +144,31 @@ describe("daily Cron", () => {
     expect(await cronTick(db, on, deps, start, now)).toEqual({ pushed: null, digest: "not due" });
   });
 });
+
+describe("Stop without a live worker", () => {
+  it("stops a run at once when its worker is gone, and never continues it automatically", async () => {
+    const t0 = new Date("2026-12-24T12:00:00Z");
+    const id = await createRun(db, input, { sources: [oa], inactive: [], now: () => t0 });
+    // A worker took it and was killed (e.g. by a redeploy): heartbeat 5 minutes old.
+    await db.update(runs).set({ status: "running", heartbeatAt: t0 }).where(eq(runs.id, id));
+    const later = new Date(t0.getTime() + 5 * 60_000);
+    const { requestStop } = await import("./orchestrator");
+    await requestStop(db, id, later);
+    const r = (await getRun(db, id))!;
+    expect(r).toMatchObject({ status: "stopped", stopRequested: false });
+    expect(needsPush(r, later)).toBe(false);
+    // A new run can start right away.
+    await expect(createRun(db, input, { sources: [oa], inactive: [], now: () => later })).resolves.toBeTruthy();
+  });
+
+  it("leaves a live worker to stop at its next checkpoint, and is not pushed meanwhile", async () => {
+    const t0 = new Date("2026-12-24T12:00:00Z");
+    const id = await createRun(db, input, { sources: [oa], inactive: [], now: () => t0 });
+    await db.update(runs).set({ status: "running", heartbeatAt: t0 }).where(eq(runs.id, id));
+    const { requestStop } = await import("./orchestrator");
+    await requestStop(db, id, new Date(t0.getTime() + 10_000));
+    const r = (await getRun(db, id))!;
+    expect(r).toMatchObject({ status: "running", stopRequested: true });
+    expect(needsPush(r, new Date(t0.getTime() + 10 * 60_000))).toBe(false);
+  });
+});

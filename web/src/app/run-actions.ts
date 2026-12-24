@@ -64,6 +64,8 @@ export async function startDigestAction(): Promise<StartRunResult> {
 /** Ask a run to stop at its next checkpoint. */
 export async function stopRunAction(runId: string): Promise<ActionResult> {
   await requestStop(await getDb(), runId);
+  // If no worker was active, the run is stopped already: refresh Home so a new run can start.
+  revalidatePath("/");
   return { ok: true, message: "Stopping after the current step…" };
 }
 
