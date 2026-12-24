@@ -130,8 +130,11 @@ export const IDEATOR = {
   effort: "high",
   /** Ideas per theme per run. */
   ideasPerTheme: 3,
-  /** Output budget for 3 full Idea Cards (≈ 6–8K tokens of JSON) plus thinking. */
-  maxTokens: 14_000,
+  /**
+   * Output ceiling for 3 full Idea Cards (≈ 7K tokens of JSON) plus high-effort thinking. Only
+   * tokens produced are billed; 14K was too low in the first live check (answer cut off).
+   */
+  maxTokens: 24_000,
   /** JCR journals offered as target venues (most frequent in the run, best quartile first). */
   maxJournals: 15,
   /** Recent liked / disliked ideas shown as examples. */
@@ -143,8 +146,8 @@ export const CONTRARIAN = {
   agent: "contrarian",
   model: MODEL_ROLES.contrarian,
   effort: "high",
-  /** Output budget: attacks, verdicts and scores for 3 ideas plus thinking. */
-  maxTokens: 8_000,
+  /** Output ceiling: attacks, verdicts and scores for 3 ideas plus high-effort thinking. */
+  maxTokens: 12_000,
   /** Review rounds; an idea still marked "revise" after the last round is rejected. */
   maxRounds: 3,
 } as const;
