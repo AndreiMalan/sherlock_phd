@@ -4,6 +4,7 @@ import { getTheme } from "@/lib/config/themes";
 import type { GapStatus } from "@/lib/ideas/gap-schema";
 import type { IdeaScores } from "@/lib/ideas/idea-schema";
 import { ideaScoreParts } from "@/lib/ideas/score";
+import { resolveRefs, type RefLabels } from "@/lib/ideas/refs";
 import type { StoredIdea } from "@/lib/ideas/store";
 import { IdeaSaveButton, IdeaVoteButtons } from "./idea-buttons";
 import { ScoreRing } from "./paper-card";
@@ -58,8 +59,11 @@ export function verdictLine(i: Pick<StoredIdea, "status" | "round">): string {
   return i.status === "survived" ? `✓ Survived ${rounds}` : i.status === "rejected" ? `✕ Rejected after ${rounds}` : "Under review";
 }
 
-/** A compact Idea Card for lists: score, title, verdict, pitch opening, gaps, save and vote. */
-export function IdeaSummaryCard({ idea, meta }: { idea: StoredIdea; meta?: string }) {
+/**
+ * A compact Idea Card for lists: score, title, verdict, pitch opening, gaps, save and vote.
+ * `refs` (see ideaRefLabels) shows the agents' refs (P1, C1…) in the texts as names.
+ */
+export function IdeaSummaryCard({ idea, meta, refs = {} }: { idea: StoredIdea; meta?: string; refs?: RefLabels }) {
   const c = idea.data.card;
   return (
     <article className="rounded-[22px] border border-line bg-card p-5">
@@ -76,8 +80,8 @@ export function IdeaSummaryCard({ idea, meta }: { idea: StoredIdea; meta?: strin
             </Link>
           </h3>
           <p className={`mt-1 text-xs font-semibold ${idea.status === "survived" ? "text-ok" : "text-bad"}`}>{verdictLine(idea)}</p>
-          {idea.status === "rejected" && c.rejectedReason && <p className="mt-1 text-sm text-mute">Why: {c.rejectedReason}</p>}
-          <p className="mt-2 line-clamp-3 text-sm">{c.pitch[0]}</p>
+          {idea.status === "rejected" && c.rejectedReason && <p className="mt-1 text-sm text-mute">Why: {resolveRefs(c.rejectedReason, refs)}</p>}
+          <p className="mt-2 line-clamp-3 text-sm">{resolveRefs(c.pitch[0] ?? "", refs)}</p>
           {c.gaps.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1">
               {c.gaps.map((g) => (

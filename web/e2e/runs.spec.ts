@@ -126,6 +126,18 @@ test("see the run's gaps, open a surviving idea, get its LaTeX outline and save 
   expect(tex.headers()["content-disposition"]).toMatch(/attachment; filename="idea-\d+-does-the-season-matter.*\.tex"/);
   expect(await tex.text()).toContain("\documentclass[review]{elsarticle}");
 
+  // The whole idea for Claude Code: a .md download, and the same text copied to the clipboard.
+  const md = await page.request.get((await page.getByRole("link", { name: "Download for Claude (.md)" }).getAttribute("href"))!);
+  expect(md.headers()["content-disposition"]).toMatch(/attachment; filename="sherlock-idea-\d+-does-the-season-matter.*\.md"/);
+  const text = await md.text();
+  expect(text).toMatch(/^# Does the season matter/);
+  expect(text).toContain("## Contrarian review");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy for Claude" }).click();
+  await expect(page.getByRole("button", { name: /Copied: paste it into Claude Code/ })).toBeVisible();
+  // (Windows' clipboard turns line breaks into CRLF.)
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(text);
+
   await page.getByRole("button", { name: "☆ Save idea" }).click();
   await expect(page.getByRole("button", { name: "★ Saved" })).toBeVisible();
   await page.goto("/library");

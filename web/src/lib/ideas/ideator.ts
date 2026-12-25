@@ -1,4 +1,5 @@
 import { estimateCallUsd, type AgentRunner } from "@/lib/agents/runner";
+import { refLabels } from "./refs";
 import { CONTRARIAN, IDEA_LEVELS, IDEATOR } from "@/lib/config/run";
 import type { ThemeProfile } from "@/lib/profile/schema";
 import { xml, type JournalRef, type PaperRef } from "./context";
@@ -249,5 +250,6 @@ export function toCard(draft: IdeaDraft, ctx: IdeationContext, review: ReviewRou
     }),
     review,
     rejectedReason,
+    refs: refLabels(ctx),
   };
 }

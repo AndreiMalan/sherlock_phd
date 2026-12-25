@@ -19,6 +19,9 @@ import { toCard, type IdeationContext } from "./ideator";
 import { ideaScore, ideaScoreParts } from "./score";
 import { gapsFor, ideasFor, insertDraftIdeas, listIdeas, ideaFeedback, setIdeaVote, setIdeaSaved, savedIdeas, updateIdea } from "./store";
 import { verifyClusters, type PaperText } from "./synthesizer";
+import { ideaExportData } from "./export-data";
+import { ideaMarkdown, ideaMarkdownName } from "./export-md";
+import { ideaRefLabels } from "./steps";
 
 const profile: ThemeProfile = {
   theme: "urbanism", summary: "Street view imagery for socio-economic prediction.",
@@ -468,5 +471,34 @@ describe("no money for repeated ideas, and revisions in small calls", () => {
     // Every idea came back to the Contrarian after its revision (round 2 reviews all five).
     const round2 = r.log.filter((c) => c.agent === "contrarian")[1];
     expect([...round2.user.matchAll(/<idea ref="(I\d+)">/g)]).toHaveLength(5);
+  });
+});
+
+describe("refs as names, and the idea exported for Claude", () => {
+  it("stores what P1, C1, G1 and J1 stand for, rebuilds it for older ideas, and exports the whole idea as Markdown", async () => {
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    expect(await advanceRun(db, id, { runner: runner(), sources: [source] })).toBe("done");
+    const [first] = await ideasFor(db, id, "urbanism");
+    const stored = first.data.card.refs!;
+    expect(Object.keys(stored)).toEqual(expect.arrayContaining(["P1", "C1", "C2", "G1", "J1"]));
+    expect(stored.C1.label).toBe("“Seasonal bias in street-level imagery (sample)”");
+
+    // An idea written before cards kept the labels, with refs in its pitch.
+    const { refs: _dropped, ...card } = first.data.card;
+    void _dropped;
+    await updateIdea(db, first.id, { data: { ...first.data, card: { ...card, pitch: ["Small benchmarks (P1) leave C1 open for G1."] } } });
+    const old = (await ideasFor(db, id, "urbanism"))[0];
+    expect(old.data.card.refs).toBeUndefined();
+    expect((await ideaRefLabels(db, [old])).get(old.id)).toEqual(stored); // rebuilt from the run, identically
+
+    const md = ideaMarkdown(await ideaExportData(db, old));
+    expect(md).toContain(`# ${old.data.card.title}`);
+    expect(md).toContain(`Small benchmarks (${stored.P1.label}) leave ${stored.C1.label} open for ${stored.G1.label}.`);
+    for (const h of ["## Pitch", "## Gaps and evidence", "## Research questions", "## Method", "## Target venues", "## Contrarian review", "## Papers cited"]) {
+      expect(md).toContain(h);
+    }
+    expect(md).not.toMatch(/[PCGJ]\d+/); // no ref left unexplained
+    expect(md).not.toMatch(/https?:|paperId|gapId/); // no links or internal ids
+    expect(ideaMarkdownName(old.id, "Does the season matter? Éte & hiver")).toBe(`sherlock-idea-${old.id}-does-the-season-matter-ete-hiver.md`);
   });
 });

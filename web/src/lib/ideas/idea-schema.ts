@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RefLabels } from "./refs";
 
 /** One Idea Card as the Idea Generator writes it (spec §6.3), with refs to clusters, papers and journals. */
 export const IdeaDraftSchema = z.object({
@@ -88,4 +89,6 @@ export type IdeaCard = Omit<IdeaDraft, "gapRefs" | "ownGapRefs" | "closestWork" 
   review: ReviewRound[];
   /** Why it was rejected (set when status = rejected). */
   rejectedReason: string | null;
+  /** What the refs in its texts (P1, C1, G1, J1) stand for; absent on ideas written before 2026-12-25. */
+  refs?: RefLabels;
 };

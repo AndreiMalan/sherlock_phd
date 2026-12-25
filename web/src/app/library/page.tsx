@@ -17,6 +17,7 @@ import { BasisLine, SummaryParagraphs } from "@/components/analysis-view";
 import { ScanButton, UnmatchedTray } from "@/components/fulltext-tray";
 import { UploadPdfs } from "@/components/upload-pdfs";
 import { IdeaSummaryCard } from "@/components/idea-card";
+import { ideaRefLabels } from "@/lib/ideas/steps";
 import { NoteForm } from "@/components/note-form";
 import { PaperCard } from "@/components/paper-card";
 import { SaveButton } from "@/components/save-button";
@@ -135,7 +136,9 @@ async function YourPdfs() {
 /** Ideas the user saved with ☆ Save idea, newest first. */
 async function SavedIdeas() {
   await io();
-  const list = await savedIdeas(await getDb());
+  const db = await getDb();
+  const list = await savedIdeas(db);
+  const refs = await ideaRefLabels(db, list);
   if (!list.length) {
     return (
       <p className={`${CARD} text-sm text-mute`}>
@@ -146,7 +149,7 @@ async function SavedIdeas() {
   return (
     <div className="space-y-3">
       {list.map((idea) => (
-        <IdeaSummaryCard key={idea.id} idea={idea} meta={`Saved ${idea.savedAt!.toISOString().slice(0, 10)}`} />
+        <IdeaSummaryCard key={idea.id} idea={idea} meta={`Saved ${idea.savedAt!.toISOString().slice(0, 10)}`} refs={refs.get(idea.id)} />
       ))}
     </div>
   );

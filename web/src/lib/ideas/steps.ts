@@ -13,6 +13,7 @@ import { generateIdeas, ideaRef, outputCap, reviewIdeas, reviseIdeas, toCard, ty
 import { ideaScore } from "./score";
 import { chunks, settleAll } from "@/lib/run/parallel";
 import { dropRepeats } from "./repeats";
+import { refLabels, type RefLabels } from "./refs";
 import { allThemeTitles, gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, themeIdeaTitles, updateIdea, type StoredGap, type StoredIdea } from "./store";
 import { synthesisInputKey, synthesizeGaps, type PaperText } from "./synthesizer";
 
@@ -153,6 +154,40 @@ async function ideationContext(db: Db, run: RunInfo, profile: ThemeProfile): Pro
     journals: await venueJournals(db, run.id, profile.theme, IDEATOR.maxJournals),
     feedback: await ideaFeedback(db, profile.theme, IDEATOR.feedbackExamples),
   };
+}
+
+/**
+ * What the refs in each idea's texts stand for: the labels stored on its card or, for ideas
+ * written before cards kept them, rebuilt once per run and theme from the run's papers, gaps,
+ * profile and journals (the same lists the prompts numbered).
+ */
+export async function ideaRefLabels(db: Db, list: StoredIdea[]): Promise<Map<number, RefLabels>> {
+  const out = new Map<number, RefLabels>();
+  const rebuilt = new Map<string, RefLabels>();
+  for (const idea of list) {
+    if (idea.data.card.refs) {
+      out.set(idea.id, idea.data.card.refs);
+      continue;
+    }
+    const key = `${idea.runId}|${idea.theme}`;
+    if (!rebuilt.has(key)) rebuilt.set(key, await rebuildRefLabels(db, idea.runId, idea.theme));
+    out.set(idea.id, rebuilt.get(key)!);
+  }
+  return out;
+}
+
+/** Rebuild the ref labels of a run's theme ({} when the run or its profile is gone). */
+async function rebuildRefLabels(db: Db, runId: string, theme: ThemeId): Promise<RefLabels> {
+  const [run] = await db.select({ id: runs.id, topN: runs.topN, profiles: runs.profiles }).from(runs).where(eq(runs.id, runId));
+  const profile = run ? profilesOf(run).find((p) => p.theme === theme) : undefined;
+  if (!run || !profile) return {};
+  const gapList = await gapsFor(db, run.id, theme);
+  const evidence = gapList.flatMap((g) => g.cluster.evidence.map((e) => e.paperId));
+  return refLabels({
+    profile, gaps: gapList,
+    papers: await ideationPapers(db, run, theme, evidence),
+    journals: await venueJournals(db, run.id, theme, IDEATOR.maxJournals),
+  });
 }
 
 /**

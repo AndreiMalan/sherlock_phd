@@ -3,11 +3,12 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { io } from "next/cache";
-import { IdeaSaveButton, IdeaVoteButtons } from "@/components/idea-buttons";
+import { IdeaCopyButton, IdeaSaveButton, IdeaVoteButtons } from "@/components/idea-buttons";
 import { GapStatusChip, IdeaScoreBars, verdictLine } from "@/components/idea-card";
 import { ScoreRing } from "@/components/paper-card";
 import { getTheme } from "@/lib/config/themes";
 import { getDb } from "@/lib/db/client";
+import { resolvedIdea } from "@/lib/ideas/export-data";
 import { gapsFor, getIdea } from "@/lib/ideas/store";
 
 const CARD = "rounded-[22px] border border-line bg-card p-6";
@@ -28,7 +29,8 @@ async function Detail({ params }: { params: Params }) {
   const db = await getDb();
   const idea = await getIdea(db, ideaId);
   if (!idea) notFound();
-  const c = idea.data.card;
+  // Refs the agents wrote (P1, C1, G1, J1) are shown as author–year, gap titles and journal names.
+  const { card: c } = await resolvedIdea(db, idea);
   const gapIds = new Set(c.gaps.map((g) => g.gapId));
   const gaps = (await gapsFor(db, idea.runId, idea.theme)).filter((g) => gapIds.has(g.id));
   const last = c.review.at(-1);
@@ -223,6 +225,14 @@ async function Detail({ params }: { params: Params }) {
             Draft outline (LaTeX)
           </a>
           <p className="text-xs text-mute">An elsarticle skeleton with the outline, research questions and references.</p>
+          <IdeaCopyButton ideaId={idea.id} className={`${BTN} w-full`} />
+          <a href={`/api/ideas/${idea.id}/markdown?download=1`} className={BTN}>
+            Download for Claude (.md)
+          </a>
+          <p className="text-xs text-mute">
+            The whole idea (pitch, gaps with evidence, questions, method, venues, Contrarian rounds, papers cited) as compact
+            Markdown: paste it into Claude Code, or attach the file, and ask about anything on this page.
+          </p>
         </section>
         <Link href="/ideas" className="block text-sm text-accent">
           ← Back to ideas

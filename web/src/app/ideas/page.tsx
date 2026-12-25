@@ -6,7 +6,7 @@ import { MoreIdeasForm, type MoreIdeasSource } from "@/components/more-ideas";
 import { IDEA_LEVELS, MORE_IDEAS } from "@/lib/config/run";
 import { THEME_IDS, getTheme } from "@/lib/config/themes";
 import type { Db } from "@/lib/db/client";
-import { estimateMoreIdeasUsd } from "@/lib/ideas/steps";
+import { estimateMoreIdeasUsd, ideaRefLabels } from "@/lib/ideas/steps";
 import { latestRunWithGaps } from "@/lib/run/orchestrator";
 import { recentRuns, toSnapshot, type RunSnapshot } from "@/lib/run/store";
 import { UI_DEFAULTS } from "@/lib/config/ui";
@@ -49,6 +49,7 @@ async function IdeaList({ searchParams }: { searchParams: SearchParams }) {
     moreIdeasSources(db),
     activeIdeasRun(db),
   ]);
+  const refs = await ideaRefLabels(db, list);
   /** Link keeping the other filter. */
   const href = (status: string | null, lvl: string | null) => {
     const q = new URLSearchParams();
@@ -86,7 +87,7 @@ async function IdeaList({ searchParams }: { searchParams: SearchParams }) {
       </section>
       <section aria-label={rejected ? "Rejected ideas" : "Ideas"} className="space-y-3">
         {list.map((idea) => (
-          <IdeaSummaryCard key={idea.id} idea={idea} meta={idea.runDate.toISOString().slice(0, 10)} />
+          <IdeaSummaryCard key={idea.id} idea={idea} meta={idea.runDate.toISOString().slice(0, 10)} refs={refs.get(idea.id)} />
         ))}
         {list.length === 0 && (
           <p className={`${CARD} text-sm text-mute`}>

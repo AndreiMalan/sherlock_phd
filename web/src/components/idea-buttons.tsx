@@ -1,5 +1,5 @@
 "use client";
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { ideaSaveAction, ideaVoteAction } from "@/app/ideas/actions";
 import type { Vote } from "@/lib/feedback/store";
 
@@ -51,5 +51,32 @@ export function IdeaVoteButtons({ ideaId, vote }: { ideaId: number; vote: Vote }
         👎
       </button>
     </span>
+  );
+}
+
+/** What "Copy for Claude" says while and after copying. */
+const COPY_STATE = { idle: "Copy for Claude", busy: "Copying…", done: "✓ Copied: paste it into Claude Code", failed: "Could not copy: use Download" } as const;
+
+/**
+ * "Copy for Claude": puts the whole idea, as compact Markdown, on the clipboard, to paste into
+ * a chat with Claude Code as context for questions.
+ */
+export function IdeaCopyButton({ ideaId, className }: { ideaId: number; className: string }) {
+  const [state, setState] = useState<keyof typeof COPY_STATE>("idle");
+  const copy = async () => {
+    setState("busy");
+    try {
+      const res = await fetch(`/api/ideas/${ideaId}/markdown`, { cache: "no-store" });
+      if (!res.ok) throw new Error("export failed");
+      await navigator.clipboard.writeText(await res.text());
+      setState("done");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <button type="button" onClick={copy} disabled={state === "busy"} className={className} aria-live="polite">
+      {COPY_STATE[state]}
+    </button>
   );
 }
