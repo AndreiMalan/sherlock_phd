@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { resumeRunAction, startRunAction, stopRunAction, type StartRunResult } from "@/app/run-actions";
 import type { RunEstimate } from "@/lib/run/orchestrator";
 import type { RunSnapshot } from "@/lib/run/store";
+import { costLine } from "@/lib/run/cost-line";
 import { runScopeLabel } from "@/lib/run/scope-label";
 import { plural } from "@/lib/text";
 
@@ -163,6 +164,11 @@ export function RunProgress({ initial, pollMs, onChange }: { initial: RunSnapsho
           {s.ideaProblems?.length ? ` · ${s.ideaProblems.join("; ")}` : ""}
         </p>
       )}
+      {run.kind !== "ideas" && (s.ideaProblems?.length || s.ideaNotes?.length) ? (
+        <p className="mt-1 text-sm text-mute">Ideas: {[...(s.ideaProblems ?? []), ...(s.ideaNotes ?? [])].join("; ")}</p>
+      ) : null}
+      {run.kind === "ideas" && s.ideaNotes?.length ? <p className="mt-1 text-sm text-mute">{s.ideaNotes.join("; ")}</p> : null}
+      {costLine(run.costs) && <p className="mt-1 text-xs text-mute">{costLine(run.costs)}</p>}
       {run.message && <p className="mt-3 text-sm text-warn" role="status">{run.message}</p>}
       {note && !run.message && <p className="mt-2 text-xs text-mute" role="status">{note}</p>}
     </section>

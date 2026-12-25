@@ -172,3 +172,52 @@ describe("Stop without a live worker", () => {
     expect(needsPush(r, new Date(t0.getTime() + 10 * 60_000))).toBe(false);
   });
 });
+
+describe("one worker per run", () => {
+  /** Screener stand-in that runs `during` inside its first call (while the worker waits on Claude). */
+  function screenerWith(during: () => Promise<void>): AgentRunner & { calls: number } {
+    const base = runner(() => {});
+    const r = {
+      mode: "live" as const, calls: 0,
+      async run<T>(call: StructuredCall<T>): Promise<T> {
+        if (++r.calls === 1) await during();
+        return base.run(call);
+      },
+    };
+    return r;
+  }
+
+  it("a worker whose run was taken over stops at its next checkpoint without writing", async () => {
+    const id = await createRun(db, input, { sources: [oa], inactive: [] });
+    // While the first screening call runs, another worker takes the run over (new lease).
+    const r = screenerWith(async () => {
+      await db.update(runs).set({ lease: "other-worker" }).where(eq(runs.id, id));
+    });
+    expect(await advanceRun(db, id, { runner: r, sources: [oa] })).toBe("running"); // left to the other worker
+    expect(r.calls).toBe(1); // no further (paid) screening by this worker
+    const after = (await getRun(db, id))!;
+    expect([after.status, after.step]).toEqual(["running", "screen"]); // neither advanced nor paused by it
+    const [row] = await db.select({ lease: runs.lease }).from(runs).where(eq(runs.id, id));
+    expect(row.lease).toBe("other-worker");
+  });
+
+  it("reports alive during a long Claude call, so the poll never starts a second worker", async () => {
+    const id = await createRun(db, input, { sources: [oa], inactive: [] });
+    const beats: number[] = [];
+    const heartbeat = async () => (await getRun(db, id))!.heartbeatAt!.getTime();
+    const r = screenerWith(async () => {
+      beats.push(await heartbeat());
+      await new Promise((done) => setTimeout(done, 150)); // a "long" call
+      beats.push(await heartbeat());
+    });
+    expect(await advanceRun(db, id, { runner: r, sources: [oa], heartbeatMs: 20 })).toBe("done");
+    expect(beats[1]).toBeGreaterThan(beats[0]); // refreshed while the call was still running
+  });
+
+  it("gives each claim a new lease, so an earlier worker cannot finish the run", async () => {
+    const id = await createRun(db, input, { sources: [oa], inactive: [] });
+    expect(await advanceRun(db, id, { runner: runner(() => {}), sources: [oa] })).toBe("done");
+    const [row] = await db.select({ lease: runs.lease }).from(runs).where(eq(runs.id, id));
+    expect(row.lease).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});

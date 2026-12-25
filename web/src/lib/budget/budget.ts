@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, sum } from "drizzle-orm";
+import { and, count, eq, gte, lt, sum } from "drizzle-orm";
 import { z } from "zod";
 import { BUDGET_DEFAULTS, type ModelId } from "@/lib/config/models";
 import type { Db } from "@/lib/db/client";
@@ -87,6 +87,19 @@ export async function runSpendUsd(db: Db, runId: string): Promise<number> {
     .from(usageEvents)
     .where(eq(usageEvents.runId, runId));
   return Number(row?.total ?? 0);
+}
+
+/** One line of a run's cost breakdown: an agent's calls and their total cost. */
+export type AgentCost = { agent: string; calls: number; usd: number };
+
+/** A run's Claude spend per agent (most expensive first): where the money of a run went. */
+export async function runCostByAgent(db: Db, runId: string): Promise<AgentCost[]> {
+  const rows = await db
+    .select({ agent: usageEvents.agent, calls: count(), usd: sum(usageEvents.costUsd) })
+    .from(usageEvents)
+    .where(eq(usageEvents.runId, runId))
+    .groupBy(usageEvents.agent);
+  return rows.map((r) => ({ agent: r.agent, calls: Number(r.calls), usd: Number(r.usd ?? 0) })).sort((a, b) => b.usd - a.usd);
 }
 
 /**

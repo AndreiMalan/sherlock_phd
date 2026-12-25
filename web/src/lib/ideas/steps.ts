@@ -11,7 +11,9 @@ import { ideationPapers, synthesisPapers, venueJournals } from "./context";
 import type { ReviewRound } from "./idea-schema";
 import { generateIdeas, ideaRef, outputCap, reviewIdeas, reviseIdeas, toCard, type IdeationContext } from "./ideator";
 import { ideaScore } from "./score";
-import { gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, themeIdeaTitles, updateIdea, type StoredGap, type StoredIdea } from "./store";
+import { chunks, settleAll } from "@/lib/run/parallel";
+import { dropRepeats } from "./repeats";
+import { allThemeTitles, gapsFor, ideaFeedback, ideasFor, insertDraftIdeas, saveGaps, themeIdeaTitles, updateIdea, type StoredGap, type StoredIdea } from "./store";
 import { synthesisInputKey, synthesizeGaps, type PaperText } from "./synthesizer";
 
 /** Records progress and honours Stop (provided by the orchestrator). */
@@ -29,7 +31,19 @@ export type IdeaStats = {
   gapKeys?: Partial<Record<ThemeId, string>>;
   /** Themes whose gaps were copied from an earlier run with the same input (no Claude call). */
   gapsReused?: ThemeId[];
+  /** What the idea step chose not to pay for, e.g. repeats of earlier ideas dropped before review. */
+  ideaNotes?: string[];
 };
+
+/** Level names ("easy", "hard") of effort codes, for notes. */
+function levelNames(codes: string[]): string {
+  return codes.map((c) => IDEA_LEVELS.find((l) => l.code === c)?.key ?? c).join(" / ");
+}
+
+/** A note for ideas dropped as repeats (empty when none were). */
+function repeatNote(theme: ThemeId, repeats: number): string[] {
+  return repeats ? [`${theme}: ${repeats} idea${repeats === 1 ? "" : "s"} repeated earlier ones and ${repeats === 1 ? "was" : "were"} dropped before review`] : [];
+}
 
 /** Gaps of the newest other search run whose Synthesizer input for `theme` had this key; [] if none. */
 async function gapsWithKey(db: Db, theme: ThemeId, key: string, exceptRunId: string): Promise<StoredGap[]> {
@@ -150,7 +164,8 @@ export async function stepIdeate(db: Db, run: RunInfo, runner: AgentRunner, chec
   const stats: IdeaStats = { ideasSurvived: 0, ideasRejected: 0 };
   for (const profile of profilesOf(run)) {
     try {
-      await ideateTheme(db, run, runner, checkpoint, profile);
+      const notes = await ideateTheme(db, run, runner, checkpoint, profile);
+      if (notes.length) stats.ideaNotes = [...(stats.ideaNotes ?? []), ...notes];
     } catch (e) {
       if (!(e instanceof AgentError)) throw e; // budget stops and Stop pause the run
       stats.ideaProblems = [...(stats.ideaProblems ?? []), `${profile.theme}: idea review stopped (${e.message})`];
@@ -166,30 +181,44 @@ export async function stepIdeate(db: Db, run: RunInfo, runner: AgentRunner, chec
   return stats;
 }
 
-/** Generate, review and revise one theme's ideas, resuming from the stored state. */
-async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint, profile: ThemeProfile): Promise<void> {
+/**
+ * Generate, review and revise one theme's ideas, resuming from the stored state. New ideas that
+ * repeat an existing idea of the theme are dropped before review; when a top-up brings nothing
+ * new, it stops instead of paying for repeats. Returns notes for the run report.
+ */
+async function ideateTheme(db: Db, run: RunInfo, runner: AgentRunner, checkpoint: Checkpoint, profile: ThemeProfile): Promise<string[]> {
   const opts = { runId: run.id };
+  const theme = profile.theme;
+  const notes: string[] = [];
   const ctx = await ideationContext(db, run, profile);
-  if (!ctx) return;
-  let list = await ideasFor(db, run.id, profile.theme);
+  if (!ctx) return notes;
+  let list = await ideasFor(db, run.id, theme);
   if (!list.length) {
     await checkpoint();
     // Ideas of earlier runs on this theme (survived or rejected) are listed so they are not proposed again.
-    const drafts = await generateIdeas(runner, ctx, { ...opts, avoidTitles: await themeIdeaTitles(db, profile.theme, IDEATOR.maxAvoidTitles) });
-    list = await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: 0 })));
+    const drafts = await generateIdeas(runner, ctx, { ...opts, avoidTitles: await themeIdeaTitles(db, theme, IDEATOR.maxAvoidTitles) });
+    // Checked against the titles stored now (not before the call): a copy stored meanwhile is a repeat too.
+    const { kept, repeats } = dropRepeats(drafts, await allThemeTitles(db, theme));
+    notes.push(...repeatNote(theme, repeats.length));
+    list = await insertDraftIdeas(db, run.id, theme, kept.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: 0 })));
   }
   for (;;) {
-    await reviewUntilSettled(db, { storeRunId: run.id, budgetRunId: run.id }, runner, checkpoint, ctx, profile.theme);
-    list = await ideasFor(db, run.id, profile.theme);
+    await reviewUntilSettled(db, { storeRunId: run.id, budgetRunId: run.id }, runner, checkpoint, ctx, theme);
+    list = await ideasFor(db, run.id, theme);
     // Top-up: replace rejected ideas for levels left with fewer survivors than their perRun.
     const batches = Math.max(0, ...list.map((i) => i.data.batch ?? 0));
     const want = missingPerLevel(list);
-    if (!Object.keys(want).length || batches >= IDEATOR.maxTopUps) return;
+    if (!Object.keys(want).length || batches >= IDEATOR.maxTopUps) return notes;
     await checkpoint();
-    const drafts = await generateIdeas(runner, ctx, { ...opts, want, avoidTitles: await themeIdeaTitles(db, profile.theme, IDEATOR.maxAvoidTitles) });
-    if (!drafts.length) return;
+    const drafts = await generateIdeas(runner, ctx, { ...opts, want, avoidTitles: await themeIdeaTitles(db, theme, IDEATOR.maxAvoidTitles) });
+    const { kept, repeats } = dropRepeats(drafts, await allThemeTitles(db, theme));
+    notes.push(...repeatNote(theme, repeats.length));
+    if (!kept.length) {
+      notes.push(`${theme}: no new ${levelNames(Object.keys(want))} idea beyond the earlier ones, so the top-up stopped`);
+      return notes;
+    }
     const first = Math.max(0, ...list.map((i) => i.position)) + 1;
-    await insertDraftIdeas(db, run.id, profile.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: batches + 1 })), first);
+    await insertDraftIdeas(db, run.id, theme, kept.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch: batches + 1 })), first);
   }
 }
 
@@ -219,6 +248,11 @@ async function reviewUntilSettled(
   const opts = { runId: ids.budgetRunId };
   let list = await ideasFor(db, ids.storeRunId, theme);
   for (;;) {
+    // Revisions left from a slice that ended between revision calls are finished before reviewing.
+    if (list.some((i) => i.status === "draft" && i.pending === "revise")) {
+      await reviseInBatches(db, runner, checkpoint, ctx, list.filter((i) => i.status === "draft" && i.pending === "revise"), opts);
+      list = await ideasFor(db, ids.storeRunId, theme);
+    }
     const toReview = list.filter((i) => i.status === "draft" && i.pending === "review");
     if (toReview.length) {
       await checkpoint();
@@ -243,22 +277,41 @@ async function reviewUntilSettled(
       }
       list = await ideasFor(db, ids.storeRunId, theme);
     }
-    const toRevise = list.filter((i) => i.status === "draft" && i.pending === "revise");
-    if (!toRevise.length) break;
+    if (!list.some((i) => i.status === "draft" && i.pending === "revise")) break;
+  }
+}
+
+/**
+ * Revise ideas in small calls of `IDEATOR.reviseBatchSize` (each fits the online time limit):
+ * the first alone, which writes the shared prompt cache, then the rest `reviseConcurrency` at a
+ * time, reading it. Each call's revisions are stored as soon as it returns, and a checkpoint
+ * between waves lets an online slice end there; the rest are revised when the run resumes.
+ */
+async function reviseInBatches(
+  db: Db, runner: AgentRunner, checkpoint: Checkpoint, ctx: IdeationContext, toRevise: StoredIdea[], opts: { runId: string },
+): Promise<void> {
+  const [first, ...rest] = chunks(toRevise, IDEATOR.reviseBatchSize);
+  const reviseAndStore = async (batch: StoredIdea[]) => applyRevisions(db, ctx, batch, await reviseIdeas(runner, ctx, batch, opts));
+  await checkpoint();
+  await reviseAndStore(first);
+  for (const wave of chunks(rest, IDEATOR.reviseConcurrency)) {
     await checkpoint();
-    const out = await reviseIdeas(runner, ctx, toRevise, opts);
-    for (const idea of toRevise) {
-      const r = out.revisions.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
-      if (!r) {
-        await updateIdea(db, idea.id, { pending: "review" }); // reviewed again unchanged; the round cap still ends the loop
-        continue;
-      }
-      const review = idea.data.card.review.map((round, k, all) =>
-        k === all.length - 1 ? { ...round, attacks: round.attacks.map((a, j) => ({ ...a, rebuttal: r.rebuttals[j] ?? null })) } : round,
-      );
-      await updateIdea(db, idea.id, { pending: "review", data: { ...idea.data, draft: r.revised, card: toCard(r.revised, ctx, review) } });
+    await settleAll(wave.map((batch) => () => reviseAndStore(batch)));
+  }
+}
+
+/** Store a revision call's answers: each idea's revised draft and its rebuttals, ready for review. */
+async function applyRevisions(db: Db, ctx: IdeationContext, batch: StoredIdea[], out: Awaited<ReturnType<typeof reviseIdeas>>): Promise<void> {
+  for (const idea of batch) {
+    const r = out.revisions.find((x) => x.idea.trim().toUpperCase() === ideaRef(idea));
+    if (!r) {
+      await updateIdea(db, idea.id, { pending: "review" }); // reviewed again unchanged; the round cap still ends the loop
+      continue;
     }
-    list = await ideasFor(db, ids.storeRunId, theme);
+    const review = idea.data.card.review.map((round, k, all) =>
+      k === all.length - 1 ? { ...round, attacks: round.attacks.map((a, j) => ({ ...a, rebuttal: r.rebuttals[j] ?? null })) } : round,
+    );
+    await updateIdea(db, idea.id, { pending: "review", data: { ...idea.data, draft: r.revised, card: toCard(r.revised, ctx, review) } });
   }
 }
 
@@ -309,9 +362,14 @@ export async function stepMoreIdeas(db: Db, run: RunInfo & { request: unknown },
         avoidTitles: await themeIdeaTitles(db, req.theme, IDEATOR.maxAvoidTitles),
       });
       if (!drafts.length) return { ...stats, ideaProblems: [`${req.theme}: no idea of this level came back; try again`] };
+      const { kept, repeats } = dropRepeats(drafts, await allThemeTitles(db, req.theme));
+      if (!kept.length) {
+        return { ...stats, ideaNotes: [`${req.theme}: no new ${levelNames([req.effort])} idea beyond the earlier ones (all ${repeats.length} repeated them), so none was reviewed`] };
+      }
+      stats.ideaNotes = repeatNote(req.theme, repeats.length);
       const batch = Math.max(0, ...existing.map((i) => i.data.batch ?? 0)) + 1;
       const first = Math.max(0, ...existing.map((i) => i.position)) + 1;
-      await insertDraftIdeas(db, source.id, req.theme, drafts.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch, requestId: run.id })), first);
+      await insertDraftIdeas(db, source.id, req.theme, kept.map((draft) => ({ draft, card: toCard(draft, ctx, []), batch, requestId: run.id })), first);
     }
     await reviewUntilSettled(db, { storeRunId: source.id, budgetRunId: run.id }, runner, checkpoint, ctx, req.theme);
   } catch (e) {

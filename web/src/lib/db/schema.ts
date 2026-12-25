@@ -120,6 +120,11 @@ export const runs = pgTable(
     request: jsonb("request"),
     /** Last sign of life from the worker; a running run with an old heartbeat can be taken over. */
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    /**
+     * Random token of the worker that holds the run (set when it claims the run). A worker whose
+     * token was replaced (taken over) stops at its next checkpoint without writing anything.
+     */
+    lease: text("lease"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },

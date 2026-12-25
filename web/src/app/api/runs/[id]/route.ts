@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { runCostByAgent } from "@/lib/budget/budget";
 import { isHosted, loadEnv } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";
 import { needsPush, settleStop } from "@/lib/run/orchestrator";
@@ -25,5 +26,8 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     const deps = runDepsFromEnv(db, env);
     after(() => advanceInBackground(db, id, deps));
   }
-  return Response.json(toSnapshot(run), { headers: { "Cache-Control": "no-store" } });
+  // The cost breakdown once the run stopped working (no query on every poll of a working run).
+  const settled = run.status === "done" || run.status === "paused" || run.status === "stopped";
+  const snapshot = { ...toSnapshot(run), ...(settled ? { costs: await runCostByAgent(db, id) } : {}) };
+  return Response.json(snapshot, { headers: { "Cache-Control": "no-store" } });
 }

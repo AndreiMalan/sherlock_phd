@@ -80,6 +80,11 @@ export const RUN_LIMITS = {
   hostedSliceMs: 120_000,
   /** A step whose worker died this many times in a row is paused instead of retried (it may not fit the time limit). */
   maxTakeovers: 2,
+  /**
+   * While a worker waits on a long Claude call it still reports "alive" this often, so the progress
+   * poll never mistakes it for a dead worker and starts a second one (that ran calls twice, 2026-12-24).
+   */
+  heartbeatEveryMs: 30_000,
 } as const;
 
 /** Screener agent settings (spec §5.2: Haiku, relevance 0–45 and a one-line reason per abstract). */
@@ -185,6 +190,20 @@ export const IDEATOR = {
   feedbackExamples: 6,
   /** Existing idea titles listed so a top-up or "Generate more ideas" proposes different ones. */
   maxAvoidTitles: 40,
+  /**
+   * A new idea whose title shares at least this fraction of its words with an existing idea of the
+   * theme (Jaccard similarity of the word sets) is a repeat: dropped before review, so no
+   * Contrarian round is paid for it.
+   */
+  repeatSimilarity: 0.8,
+  /**
+   * Ideas per revision call. Small calls finish in about a minute each, well inside the online
+   * time limit (one call revising 8 ideas wrote 27K tokens and ran past it); each idea gets the same
+   * instructions and context as before.
+   */
+  reviseBatchSize: 2,
+  /** Revision calls at the same time (after the first, which writes the prompt cache the others read). */
+  reviseConcurrency: 3,
 } as const;
 
 /** "Generate more ideas" on the Ideas tab: N extra ideas of one level from a finished run's gaps. */

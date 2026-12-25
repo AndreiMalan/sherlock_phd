@@ -79,6 +79,8 @@ export type RunDeps = {
   now?: () => Date;
   /** Online: stop at the next checkpoint after this long and leave the run queued for the next slice. */
   sliceMs?: number;
+  /** How often the worker reports alive during long calls (default RUN_LIMITS.heartbeatEveryMs; tests use less). */
+  heartbeatMs?: number;
 };
 
 /** A run cannot start (missing profile, another run in progress, no sources…). */
@@ -289,14 +291,17 @@ export async function settleStop(db: Db, runId: string, now: Date): Promise<bool
 
 /**
  * Take the run for this worker: it must be queued, paused, stopped, or running with a dead
- * worker. Clears a pending stop request. Returns false if another worker has it or it is done.
+ * worker. Clears a pending stop request and gives the run a new lease token (any older worker
+ * still alive loses it). Returns the token, or null if another worker has the run, it is done,
+ * or a repeatedly dying step was paused.
  */
-async function claimRun(db: Db, runId: string, now: Date): Promise<boolean> {
+async function claimRun(db: Db, runId: string, now: Date): Promise<string | null> {
+  const lease = randomUUID();
   const stale = new Date(now.getTime() - RUN_LIMITS.heartbeatStaleMs);
   const [before] = await db.select({ status: runs.status, step: runs.step, stats: runs.stats }).from(runs).where(eq(runs.id, runId));
   const claimed = await db
     .update(runs)
-    .set({ status: "running", heartbeatAt: now, stopRequested: false, message: null })
+    .set({ status: "running", heartbeatAt: now, stopRequested: false, message: null, lease })
     .where(
       and(
         eq(runs.id, runId),
@@ -307,9 +312,9 @@ async function claimRun(db: Db, runId: string, now: Date): Promise<boolean> {
       ),
     )
     .returning({ id: runs.id });
-  if (claimed.length !== 1) return false;
-  if (before?.status === "running") return noteTakeover(db, runId, before.step, before.stats as RunStats);
-  return true;
+  if (claimed.length !== 1) return null;
+  if (before?.status === "running" && !(await noteTakeover(db, runId, before.step, before.stats as RunStats))) return null;
+  return lease;
 }
 
 /**
@@ -338,6 +343,9 @@ class StopRequested extends Error {}
 /** Thrown at a checkpoint when this slice's time is up (online); the run waits for the next slice. */
 class SliceEnded extends Error {}
 
+/** Thrown at a checkpoint when another worker took the run over: this one stops without writing. */
+class LeaseLost extends Error {}
+
 /**
  * Run the remaining steps of a run until it finishes, the user stops it, it pauses (budget
  * reached, errors) or, online, its time slice ends (status "queued": resume it again). Safe to
@@ -345,10 +353,15 @@ class SliceEnded extends Error {}
  */
 export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<RunStatus> {
   const now = () => deps.now?.() ?? new Date();
-  if (!(await claimRun(db, runId, now()))) {
+  /** The run's current status (what another worker, or nobody, left it in). */
+  const currentStatus = async () => {
     const [row] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId));
     return (row?.status as RunStatus) ?? "done";
-  }
+  };
+  const lease = await claimRun(db, runId, now());
+  if (!lease) return currentStatus();
+  /** Only this worker's writes: a run taken over by another worker is left alone. */
+  const mine = and(eq(runs.id, runId), eq(runs.lease, lease));
   const startedMs = now().getTime();
   /** True once this slice's time is up (only online, where deps.sliceMs is set). */
   const sliceOver = () => deps.sliceMs !== undefined && now().getTime() - startedMs >= deps.sliceMs;
@@ -358,11 +371,17 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
     const [row] = await db
       .update(runs)
       .set({ heartbeatAt: now(), ...(progress ? { progress } : {}) })
-      .where(eq(runs.id, runId))
+      .where(mine)
       .returning({ stop: runs.stopRequested });
-    if (row?.stop) throw new StopRequested();
+    if (!row) throw new LeaseLost();
+    if (row.stop) throw new StopRequested();
     if (sliceOver()) throw new SliceEnded();
   };
+  // Between checkpoints (a long Claude call) the worker still reports alive, so nobody takes it over.
+  const beat = setInterval(() => {
+    db.update(runs).set({ heartbeatAt: now() }).where(mine).catch(() => {}); // a missed beat is retried by the next one
+  }, deps.heartbeatMs ?? RUN_LIMITS.heartbeatEveryMs);
+  beat.unref?.();
 
   try {
     for (;;) {
@@ -381,25 +400,29 @@ export async function advanceRun(db: Db, runId: string, deps: RunDeps): Promise<
       else if (step === "ideate" && run.kind === "ideas") await mergeStats(db, runId, await stepMoreIdeas(db, run, deps.runner, checkpoint));
       else if (step === "ideate") await mergeStats(db, runId, await stepIdeate(db, run, deps.runner, checkpoint));
       else if (step === "radar") await mergeStats(db, runId, await stepRadar(db, run, deps, checkpoint));
-      await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(eq(runs.id, runId));
+      const moved = await db.update(runs).set({ step: next, progress: { done: 0, total: 0 }, heartbeatAt: now() }).where(mine).returning({ id: runs.id });
+      if (!moved.length) throw new LeaseLost();
     }
-    await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(eq(runs.id, runId));
+    await db.update(runs).set({ status: "done", finishedAt: now(), heartbeatAt: now() }).where(mine);
     return "done";
   } catch (e) {
+    if (e instanceof LeaseLost) return currentStatus();
     if (e instanceof SliceEnded) {
-      await db.update(runs).set({ status: "queued", heartbeatAt: now() }).where(eq(runs.id, runId));
+      await db.update(runs).set({ status: "queued", heartbeatAt: now() }).where(mine);
       return "queued";
     }
     if (e instanceof StopRequested) {
-      await db.update(runs).set({ status: "stopped", stopRequested: false, message: STOPPED_MESSAGE }).where(eq(runs.id, runId));
+      await db.update(runs).set({ status: "stopped", stopRequested: false, message: STOPPED_MESSAGE }).where(mine);
       return "stopped";
     }
     const message =
       e instanceof BudgetExceededError || e instanceof RunInputError
         ? e.message
         : `Paused after an error: ${e instanceof Error ? e.message : String(e)}. Resume to try again.`;
-    await db.update(runs).set({ status: "paused", message }).where(eq(runs.id, runId));
+    await db.update(runs).set({ status: "paused", message }).where(mine);
     return "paused";
+  } finally {
+    clearInterval(beat);
   }
 }
 

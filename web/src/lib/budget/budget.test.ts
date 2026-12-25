@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createDb, type Db } from "@/lib/db/client";
 import { BUDGET_DEFAULTS } from "@/lib/config/models";
 import {
-  budgetSummary, checkBudget, getBudgetSettings, monthSpendUsd, recordUsage, runSpendUsd, saveBudgetSettings,
+  budgetSummary, checkBudget, getBudgetSettings, monthSpendUsd, recordUsage, runCostByAgent, runSpendUsd, saveBudgetSettings,
 } from "./budget";
 
 let db: Db;
@@ -51,5 +51,19 @@ describe("usage and checks", () => {
   it("ignores usage from other months", async () => {
     await recordUsage(db, { agent: "reader", model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 });
     expect(await monthSpendUsd(db, new Date(Date.UTC(2099, 0, 15)))).toBe(0);
+  });
+});
+
+describe("runCostByAgent", () => {
+  it("sums one run's calls per agent, most expensive first, ignoring other runs", async () => {
+    const opus = { model: "claude-opus-5-5" as const, inputTokens: 1_000_000, outputTokens: 0 };
+    await recordUsage(db, { runId: "r1", agent: "reader", ...opus });
+    await recordUsage(db, { runId: "r1", agent: "idea-reviser", ...opus });
+    await recordUsage(db, { runId: "r1", agent: "idea-reviser", ...opus });
+    await recordUsage(db, { runId: "r2", agent: "reader", ...opus });
+    const rows = await runCostByAgent(db, "r1");
+    expect(rows.map((r) => [r.agent, r.calls])).toEqual([["idea-reviser", 2], ["reader", 1]]);
+    expect(rows[0].usd).toBeCloseTo(2 * rows[1].usd, 6);
+    expect(await runCostByAgent(db, "none")).toEqual([]);
   });
 });

@@ -19,3 +19,17 @@ export const UI_DEFAULTS = {
   /** Ideas listed on the Ideas tab (per status). */
   ideasListed: 50,
 } as const;
+
+/**
+ * Run report: what each agent's Claude calls are called, in pipeline order (see usage_events.agent).
+ * An agent missing here is shown under its own name.
+ */
+export const COST_LABELS: readonly { agent: string; label: string }[] = [
+  { agent: "screener", label: "screening" },
+  { agent: "reader", label: "reading" },
+  { agent: "gap-synthesizer", label: "gaps" },
+  { agent: "idea-generator", label: "writing ideas" },
+  { agent: "contrarian", label: "Contrarian" },
+  { agent: "idea-reviser", label: "revising ideas" },
+  { agent: "radar", label: "AI Radar" },
+];

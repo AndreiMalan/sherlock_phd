@@ -1,4 +1,5 @@
 import type { RunScope } from "./scope-label";
+import type { AgentCost } from "@/lib/budget/budget";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { RUN_LIMITS } from "@/lib/config/run";
 import type { ThemeId } from "@/lib/config/themes";
@@ -53,6 +54,8 @@ export type RunSnapshot = {
   scope?: RunScope;
   /** Ideas runs only: what "Generate more ideas" asked for. */
   request?: MoreIdeasRequest | null;
+  /** Claude spend per agent, once the run has stopped working (done, paused or stopped). */
+  costs?: AgentCost[];
 };
 
 /** The progress view's state for a run, at time `now`. */

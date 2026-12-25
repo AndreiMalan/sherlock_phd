@@ -15,9 +15,10 @@ export type IdeaStatus = "draft" | "survived" | "rejected";
 /** What an idea row keeps: the draft with refs (for revisions) and the resolved card. */
 /**
  * An idea's draft and card; `batch` 0 = first generation, 1+ = top-ups or "Generate more ideas";
- * `requestId` = the ideas run that wrote it ("Generate more ideas"), absent for a run's own ideas.
+ * `requestId` = the ideas run that wrote it ("Generate more ideas"), absent for a run's own ideas;
+ * `firstTitle` = its title as first written (a revision may change the title; both count as taken).
  */
-export type IdeaData = { draft: IdeaDraft; card: IdeaCard; batch?: number; requestId?: string };
+export type IdeaData = { draft: IdeaDraft; card: IdeaCard; batch?: number; requestId?: string; firstTitle?: string };
 
 /** A stored idea. */
 export type StoredIdea = {
@@ -56,7 +57,7 @@ export async function insertDraftIdeas(db: Db, runId: string, theme: ThemeId, it
   if (!items.length) return [];
   const rows = await db
     .insert(ideas)
-    .values(items.map((data, i) => ({ runId, theme, position: firstPosition + i, status: "draft", round: 0, pending: "review", data })))
+    .values(items.map((data, i) => ({ runId, theme, position: firstPosition + i, status: "draft", round: 0, pending: "review", data: { ...data, firstTitle: data.draft.title } })))
     .returning();
   return rows.map(toIdea);
 }
@@ -104,6 +105,18 @@ export async function themeIdeaTitles(db: Db, theme: ThemeId, limit: number): Pr
     .orderBy(desc(ideas.createdAt), desc(ideas.id))
     .limit(limit);
   return rows.map((r) => r.title).reverse();
+}
+
+/**
+ * Every idea title of the theme, from every run, for the repeat check before review: the current
+ * title and, when a revision changed it, the title as first written.
+ */
+export async function allThemeTitles(db: Db, theme: ThemeId): Promise<string[]> {
+  const rows = await db
+    .select({ title: sql<string>`${ideas.data}->'draft'->>'title'`, first: sql<string | null>`${ideas.data}->>'firstTitle'` })
+    .from(ideas)
+    .where(eq(ideas.theme, theme));
+  return [...new Set(rows.flatMap((r) => [r.title, r.first]).filter((t): t is string => Boolean(t)))];
 }
 
 /** Set the user's 👍 / 👎 on an idea (0 clears it). */

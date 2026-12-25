@@ -118,6 +118,11 @@ const cand = (i: number): Candidate => ({
 const source: Source = { id: "openalex", search: async () => [1, 2, 3, 4, 5, 6].map(cand) };
 const input = { themes: ["urbanism" as const], fromYear: 2020, toYear: 2026, topN: 3 };
 
+/** Generation calls so far in the current test (reset before each test). */
+let generations = 0;
+/** Distinct first words for the titles of later generations (none similar to another). */
+const FRESH = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"];
+
 /** Fixture answers for every agent; the Screener rates "number N" as N × 4. `failOn` throws a budget stop at that call. */
 function runner(failOn?: { agent: string; nth: number }): AgentRunner & { calls: string[] } {
   const r = {
@@ -131,6 +136,12 @@ function runner(failOn?: { agent: string; nth: number }): AgentRunner & { calls:
         const titles = [...call.user.matchAll(/<title>(.*?)<\/title>/g)].map((m) => m[1]);
         return { ratings: titles.map((t, k) => ({ ref: `P${k + 1}`, relevance: Number(/number (\d+)/.exec(t)![1]) * 4, reason: "r" })) } as T;
       }
+      if (call.agent === "idea-generator") {
+        // Like Claude told to avoid earlier titles: every generation call of a test after the first writes new ones.
+        const n = ++generations;
+        const out = fixtureAnswer(call.agent) as { ideas: { title: string }[] };
+        return (n === 1 ? out : { ...out, ideas: out.ideas.map((i, k) => ({ ...i, title: `${FRESH[k]} study number ${n}` })) }) as T;
+      }
       return (call.agent === "reader" ? sampleReaderAnswer() : fixtureAnswer(call.agent)) as T;
     },
   };
@@ -139,6 +150,7 @@ function runner(failOn?: { agent: string; nth: number }): AgentRunner & { calls:
 
 let db: Db;
 beforeEach(async () => {
+  generations = 0;
   db = await createDb();
   await saveBaseProfile(db, profile, "fixture");
   await db.insert(journals).values({ name: "CITIES", issn: "0264-2751", aisQuartile: "Q1", aisRank: "5/80", ais: 1.2, fsegaCategory: "Connex" });
@@ -380,5 +392,81 @@ describe("Generate more ideas (an ideas run on an earlier run's gaps)", () => {
   it("goes from ideate straight to done", () => {
     expect(nextStep("ideate", "ideas")).toBe("done");
     expect(nextStep("ideate", "run")).toBe("radar");
+  });
+});
+
+describe("no money for repeated ideas, and revisions in small calls", () => {
+  /** Fixture answers, recording each call, with `adjust` able to change an answer (or the generation count) per call. */
+  function adjusted(adjust: (agent: string, nth: number, answer: unknown) => unknown) {
+    const base = runner();
+    const log: { agent: string; user: string }[] = [];
+    const r: AgentRunner & { log: typeof log } = {
+      mode: "live", log,
+      async run<T>(call: StructuredCall<T>) {
+        log.push({ agent: call.agent, user: call.user });
+        const nth = log.filter((c) => c.agent === call.agent).length;
+        if (call.agent === "idea-generator") adjust(call.agent, nth, null); // may reset the generation count first
+        return adjust(call.agent, nth, await base.run(call)) as T;
+      },
+    };
+    return r;
+  }
+
+  it("drops a generation that only repeats the stored ideas, pays no review for it, and says so", async () => {
+    const sourceId = await (async () => {
+      const id = await createRun(db, input, { sources: [source], inactive: [] });
+      expect(await advanceRun(db, id, { runner: runner(), sources: [source] })).toBe("done");
+      return id;
+    })();
+    const before = await ideasFor(db, sourceId, "urbanism");
+    const id = await createIdeasRun(db, { sourceRunId: sourceId, theme: "urbanism", effort: "S", count: 2 });
+    // The Idea Generator answers with exactly the ideas already stored (as the second worker did on 2026-12-24).
+    const r = adjusted((agent, _nth, answer) => {
+      if (agent === "idea-generator" && answer === null) generations = 0;
+      return answer;
+    });
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    expect(r.log.map((c) => c.agent)).toEqual(["idea-generator"]); // no Contrarian call
+    expect(await ideasFor(db, sourceId, "urbanism")).toHaveLength(before.length);
+    expect((await getRun(db, id))!.stats.ideaNotes).toEqual([expect.stringMatching(/no new easy idea beyond the earlier ones/)]);
+  });
+
+  it("stops a top-up that brings no new idea instead of reviewing repeats", async () => {
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    // The top-up (second generation) repeats the first generation's ideas.
+    const r = adjusted((agent, nth, answer) => {
+      if (agent === "idea-generator" && answer === null && nth === 2) generations = 0;
+      return answer;
+    });
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    const agents = r.log.map((c) => c.agent).filter((a) => !["screener", "reader"].includes(a));
+    expect(agents.at(-1)).toBe("idea-generator"); // nothing reviewed after the top-up
+    expect(agents.filter((a) => a === "idea-generator")).toHaveLength(2);
+    expect((await ideasFor(db, id, "urbanism")).every((i) => (i.data.batch ?? 0) === 0)).toBe(true);
+    expect((await getRun(db, id))!.stats.ideaNotes).toEqual([
+      expect.stringMatching(/repeated earlier ones and were dropped before review/),
+      expect.stringMatching(/no new (easy|hard)( \/ (easy|hard))? idea beyond the earlier ones, so the top-up stopped/),
+    ]);
+  });
+
+  it("revises ideas in calls of at most 2, each stored, together covering every idea", async () => {
+    const id = await createRun(db, input, { sources: [source], inactive: [] });
+    // Round 1: the Contrarian asks to revise every idea.
+    const r = adjusted((agent, nth, answer) => {
+      if (agent !== "contrarian" || nth !== 1) return answer;
+      const out = answer as { reviews: { verdict: string }[] };
+      return { ...out, reviews: out.reviews.map((x) => ({ ...x, verdict: "revise" })) };
+    });
+    expect(await advanceRun(db, id, { runner: r, sources: [source] })).toBe("done");
+    const firstWave = [];
+    for (const c of r.log.slice(r.log.findIndex((c) => c.agent === "idea-reviser"))) {
+      if (c.agent !== "idea-reviser") break;
+      firstWave.push([...c.user.matchAll(/<idea ref="(I\d+)">/g)].map((m) => m[1]));
+    }
+    expect(firstWave.map((refs) => refs.length)).toEqual([2, 2, 1]); // 5 ideas: 2 + 2 + 1, not one long call
+    expect(new Set(firstWave.flat()).size).toBe(5);
+    // Every idea came back to the Contrarian after its revision (round 2 reviews all five).
+    const round2 = r.log.filter((c) => c.agent === "contrarian")[1];
+    expect([...round2.user.matchAll(/<idea ref="(I\d+)">/g)]).toHaveLength(5);
   });
 });
