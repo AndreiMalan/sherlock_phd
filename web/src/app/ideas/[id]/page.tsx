@@ -6,6 +6,7 @@ import { io } from "next/cache";
 import { IdeaCopyButton, IdeaSaveButton, IdeaVoteButtons } from "@/components/idea-buttons";
 import { GapStatusChip, IdeaScoreBars, verdictLine } from "@/components/idea-card";
 import { ScoreRing } from "@/components/paper-card";
+import { RefText } from "@/components/ref-text";
 import { getTheme } from "@/lib/config/themes";
 import { getDb } from "@/lib/db/client";
 import { resolvedIdea } from "@/lib/ideas/export-data";
@@ -29,8 +30,12 @@ async function Detail({ params }: { params: Params }) {
   const db = await getDb();
   const idea = await getIdea(db, ideaId);
   if (!idea) notFound();
-  // Refs the agents wrote (P1, C1, G1, J1) are shown as author–year, gap titles and journal names.
-  const { card: c } = await resolvedIdea(db, idea);
+  // Refs the agents wrote (P1, C1, G1, J1) are shown as author–year, gap titles and journal names;
+  // papers link to their analysed page and gaps to the Gaps tab.
+  const { refs } = await resolvedIdea(db, idea);
+  const c = idea.data.card;
+  /** An idea text with its refs as names and links. */
+  const withRefs = (text: string) => <RefText text={text} refs={refs} runId={idea.runId} />;
   const gapIds = new Set(c.gaps.map((g) => g.gapId));
   const gaps = (await gapsFor(db, idea.runId, idea.theme)).filter((g) => gapIds.has(g.id));
   const last = c.review.at(-1);
@@ -39,16 +44,16 @@ async function Detail({ params }: { params: Params }) {
     <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
       <article className={CARD}>
         <p className="text-xs text-mute">
-          {getTheme(idea.theme).label} · {levelLabel(c.effort)} · {c.thesisFit}
+          {getTheme(idea.theme).label} · {levelLabel(c.effort)} · {withRefs(c.thesisFit)}
         </p>
         <h1 className="mt-1 text-[23px] leading-tight font-bold tracking-tight">{c.title}</h1>
         <p className={`mt-2 text-sm font-semibold ${idea.status === "survived" ? "text-ok" : "text-bad"}`}>{verdictLine(idea)}</p>
-        {idea.status === "rejected" && c.rejectedReason && <p className="mt-1 text-sm text-mute">Why: {c.rejectedReason}</p>}
+        {idea.status === "rejected" && c.rejectedReason && <p className="mt-1 text-sm text-mute">Why: {withRefs(c.rejectedReason)}</p>}
 
         <h2 className={SEC}>Extended pitch</h2>
         {c.pitch.map((p, i) => (
           <p key={i} className={`mb-2.5 ${i === 0 ? "text-[16.5px] leading-relaxed" : "text-sm"}`}>
-            {p}
+            {withRefs(p)}
           </p>
         ))}
 
@@ -88,8 +93,8 @@ async function Detail({ params }: { params: Params }) {
         <ol className="list-decimal space-y-2 pl-5 text-sm">
           {c.researchQuestions.map((q, i) => (
             <li key={i}>
-              {q.question}
-              {q.hypothesis && <span className="block text-mute">H{i + 1}: {q.hypothesis}</span>}
+              {withRefs(q.question)}
+              {q.hypothesis && <span className="block text-mute">H{i + 1}: {withRefs(q.hypothesis)}</span>}
             </li>
           ))}
         </ol>
@@ -104,16 +109,16 @@ async function Detail({ params }: { params: Params }) {
           ).map(([k, v]) => (
             <div key={k}>
               <dt className="inline font-semibold">{k}. </dt>
-              <dd className="inline">{v}</dd>
+              <dd className="inline">{withRefs(v)}</dd>
             </div>
           ))}
         </dl>
 
         <h2 className={SEC}>Expected contribution</h2>
         <ul className="space-y-1.5 text-sm">
-          <li><span className="font-semibold">Scientific:</span> {c.contribution.scientific}</li>
-          <li><span className="font-semibold">Methodological:</span> {c.contribution.methodological}</li>
-          <li><span className="font-semibold">Practical:</span> {c.contribution.practical}</li>
+          <li><span className="font-semibold">Scientific:</span> {withRefs(c.contribution.scientific)}</li>
+          <li><span className="font-semibold">Methodological:</span> {withRefs(c.contribution.methodological)}</li>
+          <li><span className="font-semibold">Practical:</span> {withRefs(c.contribution.practical)}</li>
         </ul>
 
         <h2 className={SEC}>Closest existing work &amp; how this differs</h2>
@@ -134,8 +139,8 @@ async function Detail({ params }: { params: Params }) {
                       {w.label}
                     </Link>
                   </td>
-                  <td className="py-2 pr-3">{w.whatItDoes}</td>
-                  <td className="py-2">{w.whatItLeavesOut}</td>
+                  <td className="py-2 pr-3">{withRefs(w.whatItDoes)}</td>
+                  <td className="py-2">{withRefs(w.whatItLeavesOut)}</td>
                 </tr>
               ))}
             </tbody>
@@ -150,7 +155,7 @@ async function Detail({ params }: { params: Params }) {
             <div key={r.round}>
               <p className="text-sm font-semibold">
                 Round {r.round}: {r.verdict === "survives" ? "survives" : r.verdict === "reject" ? "reject" : "revise"}
-                <span className="ml-1 font-normal text-mute">· {r.reason}</span>
+                <span className="ml-1 font-normal text-mute">· {withRefs(r.reason)}</span>
               </p>
               <ul className="mt-2 space-y-2 text-sm">
                 {r.attacks.map((a, k) => (
@@ -159,12 +164,12 @@ async function Detail({ params }: { params: Params }) {
                       <span className={`mr-1.5 text-xs font-semibold uppercase ${a.severity === "fatal" ? "text-bad" : a.severity === "major" ? "text-warn" : "text-mute"}`}>
                         Attack {k + 1} · {a.severity}
                       </span>
-                      {a.attack}
+                      {withRefs(a.attack)}
                     </p>
                     {a.rebuttal && (
                       <p className="mt-1.5">
                         <span className="mr-1.5 text-xs font-semibold text-ok uppercase">Rebuttal</span>
-                        {a.rebuttal}
+                        {withRefs(a.rebuttal)}
                       </p>
                     )}
                   </li>
@@ -177,7 +182,7 @@ async function Detail({ params }: { params: Params }) {
         <h2 className={SEC}>Possible outline</h2>
         <ol className="list-decimal space-y-1 pl-5 text-sm">
           {c.outline.map((s, i) => (
-            <li key={i}>{s}</li>
+            <li key={i}>{withRefs(s)}</li>
           ))}
         </ol>
       </article>
@@ -203,14 +208,14 @@ async function Detail({ params }: { params: Params }) {
                 <span className="text-mute">
                   {" "}
                   · {v.quartile ?? "—"}
-                  {v.ais !== null ? ` · AIS ${v.ais.toFixed(2)}` : ""} · {v.reason}
+                  {v.ais !== null ? ` · AIS ${v.ais.toFixed(2)}` : ""} · {withRefs(v.reason)}
                 </span>
               </li>
             ))}
             {c.conferences.map((v) => (
               <li key={v.name}>
                 <span className="font-medium">{v.name}</span>
-                <span className="text-mute"> · conference · {v.reason}</span>
+                <span className="text-mute"> · conference · {withRefs(v.reason)}</span>
               </li>
             ))}
             {c.venues.length + c.conferences.length === 0 && <li className="text-mute">No venue from your JCR list fits.</li>}

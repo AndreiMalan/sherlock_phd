@@ -122,6 +122,12 @@ test("see the run's gaps, open a surviving idea, get its LaTeX outline and save 
     await expect(page.getByRole("heading", { name: section })).toBeVisible();
   }
   await expect(page.getByRole("region", { name: "Idea score" })).toContainText("85");
+  // The agents' refs in the text (P1, C1) are names linking to the analysed paper and the gap.
+  const pitch = page.getByRole("article").filter({ hasText: "Extended pitch" });
+  await expect(pitch.getByText(/\bP1\b|\bC1\b/)).toHaveCount(0);
+  await expect(pitch.locator('a[href^="/papers/"]').filter({ hasText: /\(20\d\d\)/ }).first()).toBeVisible();
+  const gapLink = pitch.locator('a[href*="/gaps?run="]').filter({ hasText: "Seasonal bias in street-level imagery (sample)" }).first();
+  await expect(gapLink).toHaveAttribute("href", /#gap-\d+$/);
   const tex = await page.request.get((await page.getByRole("link", { name: "Draft outline (LaTeX)" }).getAttribute("href"))!);
   expect(tex.headers()["content-disposition"]).toMatch(/attachment; filename="idea-\d+-does-the-season-matter.*\.tex"/);
   expect(await tex.text()).toContain("\documentclass[review]{elsarticle}");

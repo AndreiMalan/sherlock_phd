@@ -7,7 +7,7 @@
       "thesisFit": "SAMPLE. Fits the street-level imagery part of the thesis.",
       "pitch": [
         "SAMPLE IDEA (fixture data, not written by Claude). Does the season matter for street-view socio-economic prediction? (sample).",
-        "It would answer a gap the analysed papers leave open, using open data. Run in live mode for real ideas."
+        "It would answer a gap the analysed papers leave open (see P1 and C1), using open data. Run in live mode for real ideas."
       ],
       "gapRefs": [
         "C1"

@@ -1,13 +1,13 @@
 /** Refs the agents write (P1, C1, G1, J1) shown as names on the Idea Card. */
 import { describe, expect, it } from "vitest";
 import type { IdeaCard } from "./idea-schema";
-import { cardTexts, mentionedRefs, refLabels, resolveCard, resolveRefs, type RefLabels } from "./refs";
+import { cardTexts, mentionedRefs, refLabels, refSegments, resolveCard, resolveRefs, type RefLabels } from "./refs";
 
 const refs: RefLabels = {
   P1: { label: "Smith et al. (2025)", paperId: 11 },
   P2: { label: "Lee & Kim (2024)", paperId: 12 },
   P10: { label: "Ionescu (2026)", paperId: 20 },
-  C1: { label: "“Seasonal bias”" },
+  C1: { label: "“Seasonal bias”", gapId: 7 },
   G1: { label: "your gap “Season effects”" },
   J3: { label: "Cities" },
 };
@@ -35,7 +35,7 @@ describe("refLabels", () => {
       profile: { ownGaps: [{ title: "Season effects" }] } as never,
     });
     expect(labels).toEqual({
-      P1: { label: "Smith (2025)", paperId: 5 }, C2: { label: "“Transfer”" }, G1: { label: "your gap “Season effects”" }, J1: { label: "Cities" },
+      P1: { label: "Smith (2025)", paperId: 5 }, C2: { label: "“Transfer”", gapId: 9 }, G1: { label: "your gap “Season effects”" }, J1: { label: "Cities" },
     });
   });
 });
@@ -62,5 +62,21 @@ describe("resolveCard / mentionedRefs", () => {
 
   it("lists the refs a card mentions, first mention first", () => {
     expect(mentionedRefs(cardTexts(card), refs)).toEqual(["P1", "G1", "C1", "P2", "P10", "J3"]);
+  });
+});
+
+describe("refSegments (links on the Idea Card page)", () => {
+  it("cuts a text into plain pieces and refs with the paper or gap they open", () => {
+    expect(refSegments("Small (P1, P2) and C1 is open for G1 in J3.", refs)).toEqual([
+      { text: "Small (" }, { text: "Smith et al. (2025)", paperId: 11 }, { text: ", " }, { text: "Lee & Kim (2024)", paperId: 12 },
+      { text: ") and " }, { text: "“Seasonal bias”", gapId: 7 }, { text: " is open for " }, { text: "your gap “Season effects”" },
+      { text: " in " }, { text: "Cities" }, { text: "." },
+    ]);
+  });
+
+  it("keeps unknown refs in the plain text, and a text without refs whole", () => {
+    expect(refSegments("P7 then P10", refs)).toEqual([{ text: "P7 then " }, { text: "Ionescu (2026)", paperId: 20 }]);
+    expect(refSegments("No refs here.", refs)).toEqual([{ text: "No refs here." }]);
+    expect(refSegments("", refs)).toEqual([]);
   });
 });
